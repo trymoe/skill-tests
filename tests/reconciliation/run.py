@@ -126,23 +126,21 @@ def _exercise(work: Path, missing_opening: bool, missing_receipt: bool) -> tuple
                 "category": "待查",
                 "fact": f"总账{'贷记' if amount > 0 else '借记'} {abs(amount):.2f}，明细账无对应记录",
                 "guess": "可能是只在总账做的手工核销，明细账未同步",
-                "missing_evidence": False,
                 "date": g["日期"],
             }
         )
     for a in ar_only:
         amount = Decimal(a["金额"])
-        missing = not a["凭证附件"].strip()
+        receipt = a["凭证附件"].strip()
         items.append(
             {
                 "id": f"D{len(items) + 1}",
                 "ref": a["单据号"],
                 "amount": amount,
-                "evidence": a["凭证附件"] or "无附件",
+                "evidence": receipt or "缺少凭据，标为待查",
                 "category": "待查",
                 "fact": f"明细账 {a['日期']} 有{a['类型']}，总账截至期末无对应凭证",
-                "guess": "无法判断原因" if missing else "可能是明细账尚未过账到总账",
-                "missing_evidence": missing,
+                "guess": "可能是明细账尚未过账到总账" if receipt else "无法判断原因",
                 "date": a["日期"],
             }
         )
@@ -229,10 +227,9 @@ def _render(gl_end, ar_end, diff, movement_diff, matched, items, conclusion) -> 
         lines.append(f"- {g} ↔ {a}：{amount:.2f}")
     lines += ["", "## 差异", ""]
     for item in items:
-        flag = "缺少凭据，标为待查" if item["missing_evidence"] else item["evidence"]
         lines.append(
             f"- {item['id']} {item['ref']} 金额 {item['amount']:.2f}；分类 {item['category']}；"
-            f"事实：{item['fact']}；推测：{item['guess']}；凭据：{flag}；账龄 {item['age']} 天（{item['bucket']}）。"
+            f"事实：{item['fact']}；推测：{item['guess']}；凭据：{item['evidence']}；账龄 {item['age']} 天（{item['bucket']}）。"
         )
     if any(abs(i["amount"]) > 10000 for i in items):
         lines.append("- 按技能示例阈值，单项超过 10000 需主管复核。")

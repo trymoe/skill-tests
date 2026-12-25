@@ -7,6 +7,7 @@ from pptx import Presentation
 from pptx.util import Inches, Pt
 
 from skill_tests.context import Assertion, Context, Outcome
+from skill_tests.office import repack as _repack
 
 
 def run(ctx: Context) -> Outcome:
@@ -121,7 +122,6 @@ def run(ctx: Context) -> Outcome:
         observed=observed,
         limit="只测改标题；未测复制页、删页、套模板、图表和动画。标题是文本框而非占位符。未在 Microsoft PowerPoint 中打开。渲染图只用于确认能出图，不作为像素级验收。",
         assertions=assertions,
-        environment_extra=["python-pptx", "Pillow", "lxml", "defusedxml"],
     )
 
 
@@ -160,15 +160,6 @@ def _box(slide, text, x, y, w, h, size) -> None:
         for run in p.runs:
             run.font.size = Pt(size)
             run.font.bold = True
-
-
-def _repack(unpacked: Path, dest: Path) -> None:
-    if dest.exists():
-        dest.unlink()
-    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for file in sorted(unpacked.rglob("*")):
-            if file.is_file():
-                zf.write(file, file.relative_to(unpacked).as_posix())
 
 
 def _changed_parts(original: Path, edited: Path) -> set[str]:

@@ -51,7 +51,6 @@ jobs:
         if: ${{ !cancelled() && (steps.fetch.outcome == 'success' || steps.fetch.outcome == 'failure') }}
         run: |
           export PYTHONPATH="$PWD/runner"
-          export SKILL_TESTS_OFFLINE=1
           .venv/bin/python -m skill_tests run --offline --out results/ci
 
       - name: Validate result JSON

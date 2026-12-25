@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .catalog import SkillTest
-from .envinfo import collect, summarize, today
+from .envinfo import collect
 from .fetch import skill_root
 from .paths import ROOT, WORK
 
@@ -31,7 +31,6 @@ class Outcome:
     limit: str
     coverage: str
     assertions: list[Assertion] = field(default_factory=list)
-    environment_extra: list[str] = field(default_factory=list)
     observations: list[Assertion] = field(default_factory=list)
 
 
@@ -62,27 +61,16 @@ class Context:
         *,
         cwd: Path | None = None,
         timeout: int = 120,
-        check: bool = False,
-        env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        merged = os.environ.copy()
-        # Imported upstream modules must not leave bytecode in the pinned checkout.
-        merged["PYTHONDONTWRITEBYTECODE"] = "1"
-        if env:
-            merged.update(env)
-        proc = subprocess.run(
+        return subprocess.run(
             cmd,
             cwd=str(cwd or self.work),
             text=True,
             capture_output=True,
             timeout=timeout,
-            env=merged,
+            # Keep imported modules from writing bytecode into the upstream checkout.
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
         )
-        if check and proc.returncode != 0:
-            raise RuntimeError(
-                f"{' '.join(cmd)} failed ({proc.returncode})\n{proc.stdout}\n{proc.stderr}"
-            )
-        return proc
 
     def sha256(self, path: Path) -> str:
         h = hashlib.sha256()
@@ -90,9 +78,3 @@ class Context:
             for chunk in iter(lambda: fh.read(1024 * 1024), b""):
                 h.update(chunk)
         return h.hexdigest()
-
-    def environment_text(self, extra: list[str] | None = None) -> str:
-        return summarize(self.versions, extra)
-
-    def tested_at(self) -> str:
-        return today()

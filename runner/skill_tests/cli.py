@@ -3,14 +3,13 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
-import os
 import sys
 import traceback
 from pathlib import Path
 
 from .catalog import SkillTest, discover
 from .context import Assertion, Context, Outcome
-from .envinfo import collect, today
+from .envinfo import collect, summarize, today
 from .fetch import ensure_fetched
 from .paths import RESULTS
 from .schema_check import load_json, validate_result
@@ -93,8 +92,6 @@ def _directory_summary(out: Path) -> dict:
 
 
 def cmd_run(ids: list[str], *, offline: bool, out: Path) -> int:
-    if offline:
-        os.environ["SKILL_TESTS_OFFLINE"] = "1"
     tests = discover(ids or None)
     out.mkdir(parents=True, exist_ok=True)
     failed = 0
@@ -180,8 +177,8 @@ def _to_result(test: SkillTest, ctx: Context, outcome: Outcome, *, offline: bool
     value = {
         "kind": test.kind,
         "status": outcome.status,
-        "testedAt": ctx.tested_at(),
-        "environment": ctx.environment_text(outcome.environment_extra),
+        "testedAt": today(),
+        "environment": summarize(ctx.versions),
         "input": outcome.input,
         "method": outcome.method,
         "expected": outcome.expected,

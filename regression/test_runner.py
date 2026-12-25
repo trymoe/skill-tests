@@ -1,6 +1,5 @@
 import io
 import json
-import os
 import subprocess
 import tempfile
 import unittest
@@ -9,9 +8,10 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from skill_tests import cli, context, fetch
+from skill_tests import cli, context, envinfo, fetch
 from skill_tests.catalog import discover
 from skill_tests.context import Assertion, Outcome
+from skill_tests.paths import ROOT
 from skill_tests.schema_check import SchemaError, load_json, validate_result, validate_skill
 
 
@@ -21,7 +21,6 @@ class RunnerTest(unittest.TestCase):
         self.out = self.root / "results"
         self.enterContext(patch.object(context, "WORK", self.root / "work"))
         self.enterContext(patch.object(fetch, "CACHE", self.root / "cache"))
-        self.enterContext(patch.dict(os.environ))
         self.enterContext(redirect_stdout(io.StringIO()))
         self.err = self.enterContext(redirect_stderr(io.StringIO()))
         self.test = discover(["reconciliation"])[0]
@@ -65,10 +64,16 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual([call.args[0].id for call in get.call_args_list], ["docx", "pdf", "xlsx"])
         self.assertIn("fetch pdf failed", self.err.getvalue())
 
+    def test_environment_lists_each_direct_dependency_once(self):
+        requirements = ROOT / "environments/python/requirements.in"
+        packages = dict(line.split("==") for line in requirements.read_text().splitlines() if line)
+        self.assertCountEqual(envinfo.summarize(packages).split("；"),
+                              [f"{name} {version}" for name, version in packages.items()])
+
     def test_length_boundaries_before_serialization(self):
         with (
             patch.object(cli, "ensure_fetched"),
-            patch.object(context, "collect", return_value={"os": "test"}),
+            patch.object(context, "collect") as collect,
             patch.object(cli, "_load_entry") as entry,
         ):
             for field, maximum in [("environment", 500), ("input", 2000), ("method", 2000),
@@ -76,9 +81,8 @@ class RunnerTest(unittest.TestCase):
                 for size in (maximum - 1, maximum, maximum + 1):
                     with self.subTest(field=field, size=size):
                         outcome = Outcome("passed", "a", "b", "c", "d", "e", "长度边界", [Assertion("input", True)])
-                        if field == "environment":
-                            outcome.environment_extra = ["测" * (size - len("test；"))]
-                        else:
+                        collect.return_value = {"os": "测" * size if field == "environment" else "test"}
+                        if field != "environment":
                             setattr(outcome, field, "测" * size)
                         entry.return_value.run.return_value = outcome
                         value = cli.run_one(self.test, offline=True)["value"]
@@ -103,10 +107,17 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(result["value"]["status"], "passed")
         self.assertEqual(result["meta"]["observations"], [{"name": "raw", "ok": False}])
         self.assertEqual(load_json(self.out / "summary.json")["results"][0]["coverage"], outcome.coverage)
-        for checks in ([], [{"name": "delivery", "ok": False}]):
-            result["meta"]["assertions"] = checks
-            with self.assertRaisesRegex(SchemaError, "计分检查"):
-                validate_result(result)
+        meta = result["meta"]
+        for legacy in (False, True):
+            if legacy:
+                del meta["coverage"]
+            meta["assertions"] = [{"name": "delivery", "ok": True}]
+            validate_result(result)
+            for checks in ([], [{"name": "delivery", "ok": True}, {"name": "content", "ok": False}]):
+                with self.subTest(legacy=legacy, checks=checks):
+                    meta["assertions"] = checks
+                    with self.assertRaisesRegex(SchemaError, "计分检查"):
+                        validate_result(result)
 
     def test_subset_preserves_directory_summary_and_detects_drift(self):
         with patch.object(cli, "collect", return_value={"os": "test"}):

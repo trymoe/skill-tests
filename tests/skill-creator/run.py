@@ -119,5 +119,4 @@ def run(ctx: Context) -> Outcome:
         observed=observed,
         limit="样例由测试代码预写。未评估模型从需求创建技能、实际触发与生成周报、启用技能与基线的对比、评分迭代或描述优化。",
         assertions=assertions,
-        environment_extra=["PyYAML"],
     )

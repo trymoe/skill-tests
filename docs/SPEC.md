@@ -63,7 +63,7 @@
 - `observed`：实际看到的结果
 - `limit`：没测什么、什么条件下结论不成立
 
-本地 `meta.coverage` 说明本次评了什么，同步写入 `summary.json`。计分检查存入 `meta.assertions`，额外的诊断和对照存入 `meta.observations`。两者均保留检查名称、是否符合条件和可选细节。旧记录和运行器异常记录可能没有范围字段。站内仅用 `value`，因此关键范围和限制也要在任务描述中写清。
+本地 `meta.coverage` 说明本次评了什么，同步写入 `summary.json`。计分检查存入 `meta.assertions`，额外的诊断和对照存入 `meta.observations`。两者均保留检查名称、是否符合条件和可选细节。旧记录可以没有范围字段，但标为 `passed` 时仍须至少有一项计分检查且全部通过。站内仅用 `value`，因此关键范围和限制也要在任务描述中写清。
 
 截图、PDF、工作簿只保留在本地，站内以 `observed` 说明核对结果。
 

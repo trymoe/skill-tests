@@ -11,6 +11,7 @@ from docx.oxml.ns import qn
 from docx.shared import Twips
 
 from skill_tests.context import Assertion, Context, Outcome
+from skill_tests.office import repack as _repack
 
 
 def run(ctx: Context) -> Outcome:
@@ -97,7 +98,6 @@ def run(ctx: Context) -> Outcome:
         observed=observed,
         limit="按“保留页眉”只改正文，页眉仍是旧名称。未测修订、批注和 .doc。未在 Microsoft Word 中打开。",
         assertions=assertions,
-        environment_extra=["python-docx", "pandoc"],
     )
 
 
@@ -121,15 +121,6 @@ def _generate(path: Path) -> None:
     doc.add_heading("附录：风险说明", level=2)
     doc.add_paragraph("星河项目的主要风险是第三方接口延期。")
     doc.save(str(path))
-
-
-def _repack(unpacked: Path, dest: Path) -> None:
-    if dest.exists():
-        dest.unlink()
-    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for file in sorted(unpacked.rglob("*")):
-            if file.is_file():
-                zf.write(file, file.relative_to(unpacked).as_posix())
 
 
 def _member_hash(archive: Path, name: str) -> str:

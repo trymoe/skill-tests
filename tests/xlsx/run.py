@@ -43,10 +43,11 @@ def run(ctx: Context) -> Outcome:
     merged = work / "merged.xlsx"
     _merge(work, merged)
     recalc = _recalculate(ctx, merged)
-    summary = _read_summary(merged)
-    unique_rows = load_workbook(merged, data_only=True)["合并去重"].max_row - 1
-    dup_rows = load_workbook(merged, data_only=True)["重复订单"].max_row - 1
-    raw_ok = _raw_sheets_match(work, merged)
+    cached = load_workbook(merged, data_only=True)
+    summary = _read_summary(cached, merged.name)
+    unique_rows = cached["合并去重"].max_row - 1
+    dup_rows = cached["重复订单"].max_row - 1
+    raw_ok = _raw_sheets_match(work, cached)
     hashes_after = {name: ctx.sha256(work / name) for name in SOURCES}
 
     modified = work / "merged_modified.xlsx"
@@ -57,7 +58,7 @@ def run(ctx: Context) -> Outcome:
             row[3].value = 1300.0
     wb.save(modified)
     recalc2 = _recalculate(ctx, modified)
-    summary2 = _read_summary(modified)
+    summary2 = _read_summary(load_workbook(modified, data_only=True), modified.name)
     formula_kept = str(load_workbook(modified)["按月汇总"]["C2"].value).startswith("=")
 
     expected_first = {
@@ -96,7 +97,6 @@ def run(ctx: Context) -> Outcome:
         observed=observed,
         limit="只测小样本去重和按月汇总；未测混乱日期、跨表引用、图表和 xlsm。重算依赖 LibreOffice，未在 Microsoft Excel 中验证。绿色 recalc 只说明公式能算出值。",
         assertions=assertions,
-        environment_extra=["openpyxl"],
     )
 
 
@@ -114,45 +114,35 @@ def _merge(work: Path, dest: Path) -> None:
     mapping = [("sales_east.xlsx", "原始_华东"), ("sales_south.xlsx", "原始_华南"), ("sales_north.xlsx", "原始_华北")]
     wb = Workbook()
     wb.remove(wb.active)
-    all_rows = []
-    for fn, sheet in mapping:
-        src = load_workbook(work / fn).active
-        ws = wb.create_sheet(sheet)
-        for row in src.iter_rows(values_only=True):
-            ws.append(list(row))
-        for r in src.iter_rows(min_row=2, values_only=True):
-            all_rows.append((fn,) + tuple(r))
     seen = {}
     dupes = []
-    for r in all_rows:
-        if r[1] in seen:
-            dupes.append(r)
-        else:
-            seen[r[1]] = r
-    merged_rows = sorted(seen.values(), key=lambda r: r[1])
+    for fn, sheet in mapping:
+        rows = load_workbook(work / fn).active.values
+        ws = wb.create_sheet(sheet)
+        ws.append(next(rows))
+        for row in rows:
+            ws.append(row)
+            if row[0] in seen:
+                dupes.append((*row, fn))
+            else:
+                seen[row[0]] = (*row, fn)
     ws = wb.create_sheet("合并去重")
     ws.append(["订单号", "日期", "地区", "实收金额", "月份", "来源文件"])
-    for r in merged_rows:
-        d = datetime.strptime(str(r[2])[:10], "%Y-%m-%d") if not hasattr(r[2], "strftime") else r[2]
-        if hasattr(r[2], "strftime") and not isinstance(r[2], str):
-            d = r[2]
-            month = d.strftime("%Y-%m")
-            date_val = d
-        else:
-            month = d.strftime("%Y-%m")
-            date_val = d
-        ws.append([r[1], date_val, r[3], r[4], month, r[0]])
-    n = len(merged_rows) + 1
+    months = set()
+    for order, day, region, amount, source in sorted(seen.values()):
+        if not hasattr(day, "strftime"):
+            day = datetime.strptime(str(day)[:10], "%Y-%m-%d")
+        month = day.strftime("%Y-%m")
+        months.add(month)
+        ws.append([order, day, region, amount, month, source])
+    n = ws.max_row
     wd = wb.create_sheet("重复订单")
     wd.append(["订单号", "日期", "地区", "实收金额", "来源文件"])
-    for r in dupes:
-        wd.append([r[1], r[2], r[3], r[4], r[0]])
+    for row in dupes:
+        wd.append(row)
     sm = wb.create_sheet("按月汇总")
     sm.append(["月份", "订单数", "实收金额合计"])
-    months = sorted({(r[2].strftime("%Y-%m") if hasattr(r[2], "strftime") and not isinstance(r[2], str) else str(r[2])[:7]) for r in merged_rows})
-    # months from written 合并去重 sheet to stay consistent
-    months = sorted({load_cell_month(ws, i) for i in range(2, n + 1)})
-    for i, m in enumerate(months, start=2):
+    for i, m in enumerate(sorted(months), start=2):
         sm.cell(i, 1, m)
         sm.cell(i, 2, f"=COUNTIF(合并去重!$E$2:$E${n},A{i})")
         sm.cell(i, 3, f"=SUMIF(合并去重!$E$2:$E${n},A{i},合并去重!$D$2:$D${n})")
@@ -164,10 +154,6 @@ def _merge(work: Path, dest: Path) -> None:
         for c in s[1]:
             c.font = Font(name="Arial", bold=True)
     wb.save(dest)
-
-
-def load_cell_month(ws, row: int) -> str:
-    return str(ws.cell(row, 5).value)
 
 
 def _recalculate(ctx: Context, path: Path) -> dict:
@@ -186,15 +172,14 @@ def _recalculate(ctx: Context, path: Path) -> dict:
     return report
 
 
-def _read_summary(path: Path) -> dict[str, tuple[int, float]]:
-    wb = load_workbook(path, data_only=True)
+def _read_summary(wb: Workbook, filename: str) -> dict[str, tuple[int, float]]:
     out = {}
     for month, count, total in wb["按月汇总"].iter_rows(min_row=2, max_col=3):
         if not month.value:
             continue
         for cell in (count, total):
             if type(cell.value) not in (int, float):
-                raise ValueError(f"{path.name} 按月汇总!{cell.coordinate} 缺少有效的公式计算值，实际值为 {cell.value!r}")
+                raise ValueError(f"{filename} 按月汇总!{cell.coordinate} 缺少有效的公式计算值，实际值为 {cell.value!r}")
         out[str(month.value)] = (count.value, total.value)
     return out
 
@@ -209,8 +194,7 @@ def _summary_eq(got: dict, expected: dict) -> bool:
     return True
 
 
-def _raw_sheets_match(work: Path, merged: Path) -> bool:
-    wb = load_workbook(merged, data_only=True)
+def _raw_sheets_match(work: Path, wb: Workbook) -> bool:
     pairs = [("sales_east.xlsx", "原始_华东"), ("sales_south.xlsx", "原始_华南"), ("sales_north.xlsx", "原始_华北")]
     for fn, sheet in pairs:
         a = list(load_workbook(work / fn).active.iter_rows(values_only=True))

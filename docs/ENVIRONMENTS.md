@@ -14,7 +14,6 @@
 对应文件：
 
 - `environments/python/requirements.lock`
-- `environments/node/package-lock.json`（如后续测试需要 Node 生成夹具）
 - `environments/office/Dockerfile`
 - `environments/browser/Dockerfile`
 - `environments/all/Dockerfile`
