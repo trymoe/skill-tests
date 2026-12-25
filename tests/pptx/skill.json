@@ -1,0 +1,12 @@
+{
+  "id": "pptx",
+  "title": "编辑 PowerPoint 演示文稿",
+  "repo": "anthropics/skills",
+  "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+  "skillPath": "skills/pptx/SKILL.md",
+  "kind": "script",
+  "environment": "office",
+  "entry": "run.py",
+  "prompt": "请在副本中把第 2 页标题改为“本季度总结”，保留母版和讲者备注。",
+  "check": "原稿保持不变，副本标题可编辑，备注没有丢失。"
+}

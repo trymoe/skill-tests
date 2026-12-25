@@ -1,0 +1,12 @@
+{
+  "id": "frontend-slides",
+  "title": "制作网页演示",
+  "repo": "zarazhangrui/frontend-slides",
+  "commit": "9906a34d640d2111f724544cbc50f7f130569ae1",
+  "skillPath": "SKILL.md",
+  "kind": "exercise",
+  "environment": "browser",
+  "entry": "run.py",
+  "prompt": "把这份提纲做成 5 页 HTML 演示。使用本地素材，支持方向键翻页。",
+  "check": "在浏览器打开，检查断网时图片与字体是否完整，方向键能否翻页。"
+}

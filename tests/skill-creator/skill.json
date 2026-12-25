@@ -1,0 +1,12 @@
+{
+  "id": "skill-creator",
+  "title": "技能编写与改进",
+  "repo": "anthropics/skills",
+  "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+  "skillPath": "skills/skill-creator/SKILL.md",
+  "kind": "script",
+  "environment": "python",
+  "entry": "run.py",
+  "prompt": "把每周整理反馈的步骤写成技能，注明何时触发和周报格式。",
+  "check": "核对技能名称、触发描述、操作步骤和示例产物，检查引用文件是否齐全。"
+}

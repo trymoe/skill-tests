@@ -1,0 +1,12 @@
+{
+  "id": "docx",
+  "title": "编辑 Word 文档",
+  "repo": "anthropics/skills",
+  "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+  "skillPath": "skills/docx/SKILL.md",
+  "kind": "script",
+  "environment": "office",
+  "entry": "run.py",
+  "prompt": "在附件的副本中替换项目名称，保留表格布局和页眉。",
+  "check": "抽查页眉、表格、分页和可编辑性。"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "reconciliation",
+  "title": "整理对账差异",
+  "repo": "anthropics/knowledge-work-plugins",
+  "commit": "cda82fc853026cda5cfac488ea6d931cf5c89859",
+  "skillPath": "finance/skills/reconciliation/SKILL.md",
+  "kind": "exercise",
+  "environment": "python",
+  "entry": "run.py",
+  "prompt": "对照月末总账和明细账，列出差异金额，把缺少凭据的项目标为待查。",
+  "check": "两份账表截止日一致，每笔差异可追到原记录，推测与已确认原因分列。"
+}

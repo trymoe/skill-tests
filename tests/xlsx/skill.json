@@ -1,0 +1,12 @@
+{
+  "id": "xlsx",
+  "title": "清理表格与计算汇总",
+  "repo": "anthropics/skills",
+  "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+  "skillPath": "skills/xlsx/SKILL.md",
+  "kind": "script",
+  "environment": "office",
+  "entry": "run.py",
+  "prompt": "合并三份销售表，按订单号去重，保留原始数据页，并按月份汇总实收金额。",
+  "check": "逐月核对总额和去重行数，修改一笔输入后检查公式能否重算。"
+}
