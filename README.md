@@ -1,3 +1,5 @@
+简体中文 | [English](README.en.md)
+
 # TryMoe Skills 测试仓库
 
 本仓库为 [萌测 TryMoe Skills 库](https://try.moe/skills) 提供可复现测试。每个技能固定到上游 GitHub 的某个 commit，任何人都可以按同一入口重跑，并得到与站内「测试结果」字段对应的 JSON。
