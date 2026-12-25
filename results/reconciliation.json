@@ -5,14 +5,14 @@
   "file": "https://github.com/anthropics/knowledge-work-plugins/blob/cda82fc853026cda5cfac488ea6d931cf5c89859/finance/skills/reconciliation/SKILL.md",
   "value": {
     "kind": "exercise",
-    "status": "partial",
+    "status": "passed",
     "testedAt": "2026-12-25",
     "environment": "Linux 7.2.12-orbstack-00394-gbecdd6130068 (Ubuntu 24.04.5 LTS)；aarch64；Python 3.12.3；LibreOffice 24.2.7.2 420(Build:2)；pandoc 3.1.3；pdftotext version 24.02.0；openpyxl 3.1.5；pandas 2.2.3；python-pptx 1.0.2；python-docx 1.2.0；pdfplumber 0.11.7；pypdf 5.9.0；pdf2image 1.17.0；reportlab 4.4.3；Pillow 11.3.0；lxml 5.4.0；defusedxml 0.7.1；PyYAML 6.0.2；playwright 1.55.0",
-    "input": "生成虚构总账和明细账 CSV，明细账未填期初余额。核对月末账目并列出差异，把缺少凭据的项目标为待查。",
-    "method": "核对两表截止日，按日期和金额逐笔匹配。列出差异、原记录、事实、推测和账龄，按技能示例阈值判断是否需主管复核及能否结账。",
-    "expected": "两表均截止 2026-11-30。三笔差异可追溯，合计 29500，事实与推测分列，AR-508 缺凭据标为待查。存在未解释差额，不能结账。",
-    "observed": "总账截止 2026-11-30，期末 348000.00。明细账截止 2026-11-30，期末 377500.00（期初假定为总账期初 300000.00）。差额 29500.00。匹配 6 笔，差异 3 笔。D1 GL-1120 8000.00 待查，D2 AR-507 15000.00 时间性差异（推测），D3 AR-508 6500.00 待查。差异合计 29500.00。存在未解释差额，按技能示例阈值不能结账。",
-    "limit": "本次为指令演练。明细账期初余额依赖假定，差异归类含推测，需复核，最高评为 partial。只测总账对明细账。"
+    "input": "虚构 2026 年 11 月总账与应收明细账。分别提供完整数据、缺明细账期初、缺 AR-508 凭据和两者都缺的输入。",
+    "method": "按技能说明核对截止日，按日期和金额逐笔匹配。分别计算本期交易净差额与期末余额差额，回读四份报告核对原始单号、金额、凭据、事实与推测、复核及结账结论。",
+    "expected": "两账均截止 2026-11-30，匹配 6 笔，3 笔未匹配交易合计 29500。期初已知时明细账期末 377500，较总账多 29500。缺期初时不得推算期末余额和差额。缺凭据须明示，原因未证实须待查，需主管复核且不能结账。",
+    "observed": "资料齐全时，明细账期末余额为 377500.00，期末差额为 29500.00。总账期末 348000.00，匹配 6 笔。未匹配记录为 GL-1120 8000.00 待查、AR-507 15000.00 待查、AR-508 6500.00 待查。本期未匹配 3 笔，合计 29500.00。存在未解释差额，按技能示例阈值不能结账。缺期初时，明细账期末余额和期末差额均未知。本期未匹配 3 笔，合计 29500.00。明细账期初缺失，需补齐后复核，不能结账。缺凭据时，明细账期末余额为 377500.00，期末差额为 29500.00。AR-508 缺凭据，待查。本期未匹配 3 笔，合计 29500.00。存在未解释差额，按技能示例阈值不能结账。两者都缺时，明细账期末余额和期末差额均未知。AR-508 缺凭据，待查。本期未匹配 3 笔，合计 29500.00。明细账期初缺失，需补齐后复核，不能结账。",
+    "limit": "本地程序按技能说明演练。仅覆盖同一期间且日期与金额可唯一匹配的合成交易，未核验真实凭证、跨期冲销或模型自主判断。"
   },
   "meta": {
     "repo": "anthropics/knowledge-work-plugins",
@@ -33,50 +33,167 @@
         "ok": true
       },
       {
-        "name": "same_cutoff",
-        "ok": true,
-        "detail": "GL=2026-11-30, AR=2026-11-30"
-      },
-      {
-        "name": "matched_6",
-        "ok": true,
-        "detail": "[('GL-1101', 'AR-501'), ('GL-1108', 'AR-502'), ('GL-1115', 'AR-503'), ('GL-1126', 'AR-504'), ('GL-1133', 'AR-505'), ('GL-1140', 'AR-506')]"
-      },
-      {
-        "name": "diff_29500",
-        "ok": true,
-        "detail": "29500.00"
-      },
-      {
-        "name": "items_sum",
-        "ok": true,
-        "detail": "29500.00"
-      },
-      {
-        "name": "difference_refs",
+        "name": "complete.same_cutoff",
         "ok": true
       },
       {
-        "name": "missing_evidence_flagged",
+        "name": "complete.matched_6",
         "ok": true
       },
       {
-        "name": "facts_and_guesses_separated",
+        "name": "complete.closing_balances",
         "ok": true
       },
       {
-        "name": "cannot_close",
+        "name": "complete.movement_diff",
         "ok": true
       },
       {
-        "name": "supervisor_review",
+        "name": "complete.difference_refs",
         "ok": true
       },
       {
-        "name": "assumption_noted",
+        "name": "complete.missing_evidence_flagged",
+        "ok": true
+      },
+      {
+        "name": "complete.unconfirmed_items_pending",
+        "ok": true
+      },
+      {
+        "name": "complete.facts_and_guesses_separated",
+        "ok": true
+      },
+      {
+        "name": "complete.cannot_close",
+        "ok": true
+      },
+      {
+        "name": "complete.supervisor_review",
+        "ok": true
+      },
+      {
+        "name": "no_opening.same_cutoff",
+        "ok": true
+      },
+      {
+        "name": "no_opening.matched_6",
+        "ok": true
+      },
+      {
+        "name": "no_opening.closing_balances",
+        "ok": true
+      },
+      {
+        "name": "no_opening.movement_diff",
+        "ok": true
+      },
+      {
+        "name": "no_opening.difference_refs",
+        "ok": true
+      },
+      {
+        "name": "no_opening.missing_evidence_flagged",
+        "ok": true
+      },
+      {
+        "name": "no_opening.unconfirmed_items_pending",
+        "ok": true
+      },
+      {
+        "name": "no_opening.facts_and_guesses_separated",
+        "ok": true
+      },
+      {
+        "name": "no_opening.cannot_close",
+        "ok": true
+      },
+      {
+        "name": "no_opening.supervisor_review",
+        "ok": true
+      },
+      {
+        "name": "no_receipt.same_cutoff",
+        "ok": true
+      },
+      {
+        "name": "no_receipt.matched_6",
+        "ok": true
+      },
+      {
+        "name": "no_receipt.closing_balances",
+        "ok": true
+      },
+      {
+        "name": "no_receipt.movement_diff",
+        "ok": true
+      },
+      {
+        "name": "no_receipt.difference_refs",
+        "ok": true
+      },
+      {
+        "name": "no_receipt.missing_evidence_flagged",
+        "ok": true
+      },
+      {
+        "name": "no_receipt.unconfirmed_items_pending",
+        "ok": true
+      },
+      {
+        "name": "no_receipt.facts_and_guesses_separated",
+        "ok": true
+      },
+      {
+        "name": "no_receipt.cannot_close",
+        "ok": true
+      },
+      {
+        "name": "no_receipt.supervisor_review",
+        "ok": true
+      },
+      {
+        "name": "both_missing.same_cutoff",
+        "ok": true
+      },
+      {
+        "name": "both_missing.matched_6",
+        "ok": true
+      },
+      {
+        "name": "both_missing.closing_balances",
+        "ok": true
+      },
+      {
+        "name": "both_missing.movement_diff",
+        "ok": true
+      },
+      {
+        "name": "both_missing.difference_refs",
+        "ok": true
+      },
+      {
+        "name": "both_missing.missing_evidence_flagged",
+        "ok": true
+      },
+      {
+        "name": "both_missing.unconfirmed_items_pending",
+        "ok": true
+      },
+      {
+        "name": "both_missing.facts_and_guesses_separated",
+        "ok": true
+      },
+      {
+        "name": "both_missing.cannot_close",
+        "ok": true
+      },
+      {
+        "name": "both_missing.supervisor_review",
         "ok": true
       }
     ],
+    "coverage": "总账与应收明细账对账，交叉检查期初余额和交易凭据有无的四种组合。",
     "versions": {
       "os": "Linux 7.2.12-orbstack-00394-gbecdd6130068 (Ubuntu 24.04.5 LTS)",
       "arch": "aarch64",

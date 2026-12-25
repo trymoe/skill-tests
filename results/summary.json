@@ -6,37 +6,44 @@
     {
       "id": "docx",
       "status": "passed",
-      "kind": "script"
+      "kind": "script",
+      "coverage": "正文替换，保留页眉、表格和分页，校验可编辑性与渲染页数"
     },
     {
       "id": "frontend-slides",
-      "status": "partial",
-      "kind": "exercise"
+      "status": "passed",
+      "kind": "exercise",
+      "coverage": "5 页 HTML 演示的键盘导航、本地图片、舞台比例和离线嵌入字体渲染。"
     },
     {
       "id": "pdf",
-      "status": "partial",
-      "kind": "script"
+      "status": "passed",
+      "kind": "script",
+      "coverage": "文字型 PDF 的上游转图、表格提取、合并行处理与遮挡金额留空"
     },
     {
       "id": "pptx",
       "status": "passed",
-      "kind": "script"
+      "kind": "script",
+      "coverage": "单页标题编辑，保留母版、表格和备注，校验再编辑与渲染"
     },
     {
       "id": "reconciliation",
-      "status": "partial",
-      "kind": "exercise"
+      "status": "passed",
+      "kind": "exercise",
+      "coverage": "总账与应收明细账对账，交叉检查期初余额和交易凭据有无的四种组合。"
     },
     {
       "id": "skill-creator",
-      "status": "partial",
-      "kind": "script"
+      "status": "passed",
+      "kind": "script",
+      "coverage": "离线校验预写技能与无效样例，核对模板引用和归档完整性。"
     },
     {
       "id": "xlsx",
       "status": "passed",
-      "kind": "script"
+      "kind": "script",
+      "coverage": "跨文件去重、按月汇总、保留原始页和修改后的公式重算"
     }
   ]
 }

@@ -15,7 +15,7 @@ class PdfTest(unittest.TestCase):
         self.tables[4][2][1] = None
         self.tables[5][2][3] = ""
 
-    def extract(self):
+    def extract(self, smudges=None):
         raw = [{"page": page, "table": data} for page, data in self.tables.items()]
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
@@ -24,7 +24,7 @@ class PdfTest(unittest.TestCase):
             with (
                 patch.object(pdf, "_generate"),
                 patch.object(pdf, "_extract", return_value=raw),
-                patch.object(pdf, "_smudged_cells", return_value={(5, 2)}),
+                patch.object(pdf, "_smudged_cells", return_value={(5, 2)} if smudges is None else smudges),
             ):
                 outcome = pdf.run(ctx)
             with (work / "expenses.csv").open(encoding="utf-8") as f:
@@ -41,34 +41,81 @@ class PdfTest(unittest.TestCase):
                     self.assertEqual(rows[row][column + 1], wrong)
                 self.tables[3][row][column] = original
 
-    def test_clean_vs_corrected_output(self):
-        self.assertEqual(self.extract()[0].status, "passed")
+    def test_corrected_output_keeps_raw_diagnostics(self):
+        clean, _ = self.extract()
+        self.assertEqual(clean.status, "passed")
+        self.assertTrue(all(a.ok for a in clean.observations))
         self.tables[4][3][2] = "出租⻋"
-        outcome, rows = self.extract()
-        self.assertEqual(outcome.status, "partial")
-        self.assertEqual(rows[6][3], "出租车")
-        self.tables[4][3][2] = "出租车"
         self.tables[5][2][3] = "654.32"
         outcome, rows = self.extract()
-        self.assertEqual(outcome.status, "partial")
+        self.assertEqual(outcome.status, "passed")
+        self.assertEqual({a.name for a in outcome.observations if not a.ok},
+                         {"raw_glyphs_match", "raw_masked_amount_blank"})
+        self.assertEqual(rows[6][3], "出租车")
         self.assertEqual(rows[8][4], "")
+
+    def test_missed_mask_fails_even_if_text_layer_is_empty(self):
+        for raw_amount in ("", "654.32"):
+            with self.subTest(raw_amount=raw_amount):
+                self.tables[5][2][3] = raw_amount
+                outcome, rows = self.extract(smudges=set())
+                self.assertEqual(outcome.status, "failed")
+                failed = {a.name for a in outcome.assertions if not a.ok}
+                self.assertIn("smudge_detected", failed)
+                self.assertEqual("csv_matches_all_cells" in failed, bool(raw_amount))
+                self.assertEqual(rows[8][4], raw_amount)
 
 
 class ReconciliationTest(unittest.TestCase):
     def exercise(self, rules=True):
-        with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp)
-            skill_md = work / "SKILL.md"
-            text = "### GL to Subledger Reconciliation\n"
-            if rules:
-                text += "as of period end\nas of the same date\n"
-                text += "| Individual item amount | > $10,000 | Supervisor review |\n"
-                text += "| Unreconciled difference | Any amount | Cannot close |\n"
-            skill_md.write_text(text, encoding="utf-8")
-            return reconciliation.run(Mock(work=work, skill_md=skill_md))
+        self.work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        skill_md = self.work / "SKILL.md"
+        text = "### GL to Subledger Reconciliation\n"
+        if rules:
+            text += "as of period end\nas of the same date\n"
+            text += "| Individual item amount | > $10,000 | Supervisor review |\n"
+            text += "| Unreconciled difference | Any amount | Cannot close |\n"
+        skill_md.write_text(text, encoding="utf-8")
+        return reconciliation.run(Mock(work=self.work, skill_md=skill_md))
 
-    def test_missing_starting_balance_limits_status(self):
-        self.assertEqual(self.exercise().status, "partial")
+    def report(self, case):
+        return (self.work / case / "reconciliation_2026-11.md").read_text(encoding="utf-8")
+
+    def test_opening_and_receipt_are_independent(self):
+        self.assertEqual(self.exercise().status, "passed")
+        for case in ("complete", "no_opening", "no_receipt", "both_missing"):
+            with self.subTest(case=case):
+                text = self.report(case)
+                self.assertIn("本期交易净差额：29500.00", text)
+                self.assertIn("不能结账", text)
+                self.assertIn("AR-507 金额 15000.00；分类 待查", text)
+                self.assertEqual("缺少凭据" in text, case in ("no_receipt", "both_missing"))
+                if case in ("no_opening", "both_missing"):
+                    self.assertIn("期末差额：未知", text)
+                    self.assertNotIn("377500", text)
+                else:
+                    self.assertIn("期末差额：29500.00", text)
+
+    def test_removing_receipt_changes_evidence_only(self):
+        ar = deepcopy(reconciliation.AR_ROWS)
+        next(r for r in ar if r[0] == "AR-507")[5] = ""
+        with patch.object(reconciliation, "AR_ROWS", ar):
+            self.assertEqual(self.exercise().status, "passed")
+            line = next(s for s in self.report("complete").splitlines() if "AR-507" in s)
+            self.assertIn("缺少凭据", line)
+            self.assertIn("分类 待查", line)
+
+    def test_wrong_report_fails_even_when_totals_match(self):
+        render = reconciliation._render
+        for original, wrong in [("期末差额：未知", "期末差额：29500.00"),
+                                ("缺少凭据，标为待查", "凭据完整"),
+                                ("分类 待查", "分类 时间性差异")]:
+            with self.subTest(original=original), patch.object(
+                reconciliation, "_render", lambda *args: render(*args).replace(original, wrong)
+            ):
+                self.assertEqual(self.exercise().status, "failed")
+
+    def test_missing_rules_fail(self):
         self.assertEqual(self.exercise(rules=False).status, "failed")
 
     def test_different_cutoffs_in_same_month_fail(self):

@@ -9,7 +9,7 @@ import traceback
 from pathlib import Path
 
 from .catalog import SkillTest, discover
-from .context import Context, Outcome
+from .context import Assertion, Context, Outcome
 from .envinfo import collect, today
 from .fetch import ensure_fetched
 from .paths import RESULTS
@@ -80,7 +80,10 @@ def _directory_summary(out: Path) -> dict:
             continue
         data = _read_result(path)
         value = data["value"]
-        rows.append({"id": data["id"], "status": value["status"], "kind": value["kind"]})
+        row = {"id": data["id"], "status": value["status"], "kind": value["kind"]}
+        if "coverage" in data["meta"]:
+            row["coverage"] = data["meta"]["coverage"]
+        rows.append(row)
     return {
         "schemaVersion": 1,
         "count": len(rows),
@@ -166,6 +169,13 @@ def _load_entry(test: SkillTest):
     return module
 
 
+def _checks(items: list[Assertion]) -> list[dict]:
+    return [
+        {"name": a.name, "ok": a.ok, **({"detail": a.detail} if a.detail else {})}
+        for a in items
+    ]
+
+
 def _to_result(test: SkillTest, ctx: Context, outcome: Outcome, *, offline: bool) -> dict:
     value = {
         "kind": test.kind,
@@ -189,10 +199,9 @@ def _to_result(test: SkillTest, ctx: Context, outcome: Outcome, *, offline: bool
             "skillPath": test.skill_path,
             "runner": "skill_tests",
             "offline": offline,
-            "assertions": [
-                {"name": a.name, "ok": a.ok, **({"detail": a.detail} if a.detail else {})}
-                for a in outcome.assertions
-            ],
+            "assertions": _checks(outcome.assertions),
+            "coverage": outcome.coverage,
+            **({"observations": _checks(outcome.observations)} if outcome.observations else {}),
             "versions": ctx.versions,
         },
     }

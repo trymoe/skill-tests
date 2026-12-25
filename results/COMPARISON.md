@@ -1,6 +1,24 @@
-# 2026-12-25 修复后复测
+# 2026-12-25 按任务范围复测
 
-七个用例沿用上次记录的上游提交。使用 Ubuntu 24.04.5 LTS（aarch64）、Python 3.12.3、LibreOffice 24.2.7.2、Pandoc 3.1.3 和 Chromium 140.0.7339.16。在容器中以只读方式挂载已检查的上游缓存，并用 `--network none` 隔离运行。下表对应本目录的 [summary.json](summary.json) 和七份单项 JSON。
+[七项任务](summary.json)全部通过，94 项计分检查全部通过。上轮为 3 项通过、4 项部分通过。上游版本保持不变，变化来自测试场景与[评分规则](../docs/SPEC.md)。这些结果只适用于表中列明的任务，未测模型独立完成任务的能力。
+
+| 技能 | 上轮 | 本轮 | 计分检查 | 核对结果 |
+| --- | --- | --- | --- | --- |
+| [PDF](pdf.json) | 部分通过 | 通过 | 5/5 | 原始提取有 15 格需要规范化字形，文字层仍可读出遮挡金额。转图复核后，CSV 的 9 行、45 个核心字段全部一致，遮挡金额留空。 |
+| [Frontend Slides](frontend-slides.json) | 部分通过 | 通过 | 6/6 | 两版均通过五页键盘导航、图片和比例检查。交付版断网后实际渲染 DM Sans 和 Fraunces，外链对照版断网回退到 Noto。 |
+| [Reconciliation](reconciliation.json) | 部分通过 | 通过 | 43/43 | 期初余额和交易凭据有无共四种组合。均匹配 6 笔，3 笔未匹配交易合计 29,500。期初缺失时，明细账期末余额和期末差额均标为未知。缺凭据明示待查，四种场景均需主管复核且不能结账。 |
+| [Skill Creator](skill-creator.json) | 部分通过 | 通过 | 9/9 | 预写样例通过校验，无效样例按预期被拒。模板链接和字段齐全，包内两份文件逐字节一致。未测模型创建、实际触发、基线对比或优化。 |
+| [DOCX](docx.json) | 通过 | 通过 | 12/12 | 正文替换 4 处，页眉、表格、原稿和分页保持不变，渲染 2 页。 |
+| [PPTX](pptx.json) | 通过 | 通过 | 10/10 | 仅第 2 页 XML 改动，保留版式、母版和三页备注。缩略图生成成功，继续单列观察。 |
+| [XLSX](xlsx.json) | 通过 | 通过 | 9/9 | 去重后 10 单，8 个公式两次重算均无错误。改动 A001 后合计由 11,545.50 增至 11,645.50。 |
+
+正式结果来自 Ubuntu 24.04.5 LTS（aarch64）、Python 3.12.3、LibreOffice 24.2.7.2、Pandoc 3.1.3 和 Chromium 140.0.7339.16。上游缓存只读，使用 `--network none` 和 `--offline`。PDF 解析器提示缺少字体边界框，表格与 CSV 回读检查均通过。
+
+另在同一镜像中单独运行 `python -m skill_tests run frontend-slides`，外链版联网时实际渲染 DMSans9pt-Regular 和 Fraunces-9ptBlack，断网时回退。该次联网观察独立于上表的离线批次。Ubuntu 容器与 macOS 分别通过 31 项回归测试。
+
+## 历史记录 · 上轮修复后复测（5064b90）
+
+下表为上轮在相同 Ubuntu 环境下的结果，单项链接指向本目录最新记录。
 
 | 技能 | 旧记录 | 复测 | 核对结果 |
 | --- | --- | --- | --- |
@@ -9,7 +27,7 @@
 | [xlsx](xlsx.json) | passed | passed | 去重后 10 单，8 个公式两次重算均无错误。改动 A001 后合计由 11545.50 增至 11645.50。 |
 | [pdf](pdf.json) | partial | partial | 3 页表头及 9 行明细逐格核对一致，12 月 8 日的金额留空。原始提取需要规范化字形，文字层仍可读出遮挡金额。 |
 | [frontend-slides](frontend-slides.json) | partial | partial | 键盘翻页和本地图片正常。默认版断网回退到 Noto 字体，嵌入版实际渲染 DMSans-Regular 和 Fraunces-Black。 |
-| [reconciliation](reconciliation.json) | passed | partial | 两表截止日一致，6 笔匹配，3 笔差异合计 29500。明细账期初 300000 依赖假定，差异原因含推测，按[状态判定规范](../docs/SPEC.md)降级。 |
+| [reconciliation](reconciliation.json) | passed | partial | 两表截止日一致，6 笔匹配，3 笔差异合计 29500。明细账期初 300000 依赖假定，差异原因含推测，按当时的评分规则降级。 |
 | [skill-creator](skill-creator.json) | partial | partial | 无效样本按预期原因被拒，包内两份文件逐字节一致。没有运行模型评估与迭代。 |
 
 本次合计 3 项通过、4 项部分通过、0 项失败。单独从空缓存启动 Office 与 Browser 镜像，分别运行 4 项和 1 项，与全量结果一致。

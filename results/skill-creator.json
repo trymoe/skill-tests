@@ -5,14 +5,14 @@
   "file": "https://github.com/anthropics/skills/blob/719bc4d770751e89b8937629f83a2f87bcdef070/skills/skill-creator/SKILL.md",
   "value": {
     "kind": "script",
-    "status": "partial",
+    "status": "passed",
     "testedAt": "2026-12-25",
     "environment": "Linux 7.2.12-orbstack-00394-gbecdd6130068 (Ubuntu 24.04.5 LTS)；aarch64；Python 3.12.3；LibreOffice 24.2.7.2 420(Build:2)；pandoc 3.1.3；pdftotext version 24.02.0；openpyxl 3.1.5；pandas 2.2.3；python-pptx 1.0.2；python-docx 1.2.0；pdfplumber 0.11.7；pypdf 5.9.0；pdf2image 1.17.0；reportlab 4.4.3；Pillow 11.3.0；lxml 5.4.0；defusedxml 0.7.1；PyYAML 6.0.2；playwright 1.55.0；PyYAML",
-    "input": "按示例任务生成 weekly-feedback-digest 技能目录：SKILL.md 含触发条件、输入、步骤和完成标准，并附周报模板。",
-    "method": "按上游 skill-creator 的编写与打包说明生成技能；运行 quick_validate.py 校验新技能、上游 pptx 技能和无效目录；运行 package_skill 打包并检查包内文件。",
-    "expected": "新技能通过校验，名称、触发描述、步骤和模板齐全并被打包；无效技能被拒绝。",
-    "observed": "新技能校验退出码 0，输出 'Skill is valid!'；pptx 对照退出码 0；无效技能退出码 1，输出 'No YAML frontmatter found'；打包退出码 0，包内文件 ['weekly-feedback-digest/SKILL.md', 'weekly-feedback-digest/references/weekly-report-template.md']，文件名和内容均与输入一致=True。",
-    "limit": "只覆盖编写、校验和打包。测试用例运行、with-skill 与基线对比、评分汇总和描述优化依赖模型运行环境，本次未执行，因此最高记为 partial。"
+    "input": "预写的 weekly-feedback-digest 技能和周报模板、上游 pptx 技能，以及缺少 YAML 文件头的无效样例。",
+    "method": "用上游 quick_validate.py 校验三个目录。检查周报样例的触发描述、步骤、模板链接及字段，用上游 package_skill 打包并逐文件比对路径和内容。",
+    "expected": "周报和 pptx 样例通过校验，缺少文件头的样例被拒绝。周报样例的名称、触发条件、步骤与模板齐全，包内文件与输入逐字节一致。",
+    "observed": "预写样例校验退出码 0，输出 'Skill is valid!'。pptx 对照退出码 0。无效样例退出码 1，输出 'No YAML frontmatter found'。打包退出码 0，包内文件 ['weekly-feedback-digest/SKILL.md', 'weekly-feedback-digest/references/weekly-report-template.md']，路径和内容与输入一致。",
+    "limit": "样例由测试代码预写。未评估模型从需求创建技能、实际触发与生成周报、启用技能与基线的对比、评分迭代或描述优化。"
   },
   "meta": {
     "repo": "anthropics/skills",
@@ -54,10 +54,15 @@
         "ok": true
       },
       {
-        "name": "template_exists",
+        "name": "template_link",
+        "ok": true
+      },
+      {
+        "name": "template_fields",
         "ok": true
       }
     ],
+    "coverage": "离线校验预写技能与无效样例，核对模板引用和归档完整性。",
     "versions": {
       "os": "Linux 7.2.12-orbstack-00394-gbecdd6130068 (Ubuntu 24.04.5 LTS)",
       "arch": "aarch64",

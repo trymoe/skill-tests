@@ -67,6 +67,25 @@
         "skillPath": { "type": "string" },
         "runner": { "type": "string" },
         "offline": { "type": "boolean" },
+        "coverage": {
+          "type": "string",
+          "minLength": 1,
+          "description": "本次判分所覆盖的任务范围"
+        },
+        "observations": {
+          "type": "array",
+          "description": "对照与诊断项，不参与任务判分",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "ok"],
+            "properties": {
+              "name": { "type": "string" },
+              "ok": { "type": "boolean" },
+              "detail": { "type": "string" }
+            }
+          }
+        },
         "assertions": {
           "type": "array",
           "items": {

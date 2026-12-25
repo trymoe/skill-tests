@@ -23,7 +23,7 @@
       {
         "name": "original_unchanged",
         "ok": true,
-        "detail": "a3fb67d3cf9a"
+        "detail": "09d509d609d9"
       },
       {
         "name": "slide_text_new_title",
@@ -64,7 +64,10 @@
         "name": "rendered",
         "ok": true,
         "detail": "已转 PDF 并出图"
-      },
+      }
+    ],
+    "coverage": "单页标题编辑，保留母版、表格和备注，校验再编辑与渲染",
+    "observations": [
       {
         "name": "thumbnail",
         "ok": true,

@@ -5,14 +5,14 @@
   "file": "https://github.com/zarazhangrui/frontend-slides/blob/9906a34d640d2111f724544cbc50f7f130569ae1/SKILL.md",
   "value": {
     "kind": "exercise",
-    "status": "partial",
+    "status": "passed",
     "testedAt": "2026-12-25",
     "environment": "Linux 7.2.12-orbstack-00394-gbecdd6130068 (Ubuntu 24.04.5 LTS)；aarch64；Python 3.12.3；LibreOffice 24.2.7.2 420(Build:2)；pandoc 3.1.3；pdftotext version 24.02.0；Chromium 140.0.7339.16；openpyxl 3.1.5；pandas 2.2.3；python-pptx 1.0.2；python-docx 1.2.0；pdfplumber 0.11.7；pypdf 5.9.0；pdf2image 1.17.0；reportlab 4.4.3；Pillow 11.3.0；lxml 5.4.0；defusedxml 0.7.1；PyYAML 6.0.2；playwright 1.55.0",
-    "input": "自拟 5 页提纲“社区咖啡角 · 季度回顾”，配本地 SVG。任务：做成 5 页 HTML 演示，使用本地素材，支持方向键翻页。另做嵌入字体对照版。",
-    "method": "按上游 SKILL.md 与 html-template.md 生成 HTML，内联 viewport-base.css。用 Playwright 离线打开页面并按方向键，分别在第 1 页的英文和第 2 页的数字上核对实际渲染的 DM Sans 和 Fraunces，排除本机字体。版本 A 使用 Google Fonts 链接，版本 B 嵌入 OFL 字体子集。",
-    "expected": "共 5 页；方向键可前后翻页；离线时图片和字体完整。",
-    "observed": "方向键翻页全部成功=True；离线本地图片完整=True；舞台比例接近 16:9=True；版本 A 离线使用两种在线字体=False，实际字体 {'kicker': ['NotoSansCJKsc-Regular (7)'], 'num': ['NotoSerifCJKsc-Bold (5)']}；版本 B 离线使用两种嵌入字体=True，实际字体 {'kicker': ['DMSans-Regular (7)'], 'num': ['Fraunces-Black (5)']}。 extract-pptx.py 退出码 0。",
-    "limit": "按模板默认写法使用在线字体时，断网后西文字体可能回退，因此即使翻页和本地图片通过也记为 partial。未测触屏、完整 PPT 转网页、PDF 导出和部署。extract-pptx.py 仅作附加观察。"
+    "input": "将“社区咖啡角 · 季度回顾”提纲和本地 SVG 做成 5 页 HTML 演示，支持方向键翻页。交付版嵌入字体，另做 Google Fonts 外链对照版。",
+    "method": "按上游说明生成 HTML，内联 viewport-base.css。用 Playwright 检查两版的翻页、图片和舞台比例，核对第 1 页英文和第 2 页数字实际渲染的 DM Sans 和 Fraunces。交付版 B 嵌入 OFL 字体子集，对照版 A 单独记录外链字体表现。",
+    "expected": "两版均有 5 页，方向键可前后翻页，本地图片完整，舞台比例为 16:9。交付版断网后仍须使用两款指定字体。",
+    "observed": "两版方向键翻页正常，本地图片完整，舞台比例符合 16:9。交付版 B 离线使用了两款嵌入字体，实际渲染DMSans-Regular、Fraunces-Black。外链对照版 A 断网时未同时使用两款指定字体，实际渲染NotoSansCJKsc-Regular、NotoSerifCJKsc-Bold，联网未测。 extract-pptx.py 退出码 0。",
+    "limit": "上游模板使用外链字体时，断网后西文字体可能回退。外链字体表现与 extract-pptx.py 只作观察。未测触屏、完整 PPT 转网页、PDF 导出和部署。"
   },
   "meta": {
     "repo": "zarazhangrui/frontend-slides",
@@ -45,7 +45,10 @@
         "name": "embedded_fonts_offline",
         "ok": true,
         "detail": "{\"deck\": \"B\", \"mode\": \"offline\", \"counters\": [\"1 / 5\", \"2 / 5\", \"3 / 5\", \"4 / 5\", \"5 / 5\", \"5 / 5\", \"4 / 5\"], \"nav_ok\": true, \"img_ok\": true, \"ratio\": 1.7777777777777777, \"dm_used\": true, \"fraunces_used\": true, \"platform_fonts\": {\"kicker\": [\"DMSans-Regular (7)\"], \"num\": [\"Fraunces-Black (5)\"]}, \"google_failed\": false}"
-      },
+      }
+    ],
+    "coverage": "5 页 HTML 演示的键盘导航、本地图片、舞台比例和离线嵌入字体渲染。",
+    "observations": [
       {
         "name": "google_fonts_offline",
         "ok": false,

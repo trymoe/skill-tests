@@ -29,8 +29,10 @@ class Outcome:
     expected: str
     observed: str
     limit: str
+    coverage: str
     assertions: list[Assertion] = field(default_factory=list)
     environment_extra: list[str] = field(default_factory=list)
+    observations: list[Assertion] = field(default_factory=list)
 
 
 class Context:

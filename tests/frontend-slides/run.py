@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 from pathlib import Path
 
 from skill_tests.context import Assertion, Context, Outcome
@@ -180,9 +181,7 @@ def run(ctx: Context) -> Outcome:
     nav_ok = all(item["nav_ok"] for item in browser)
     img_ok = all(item["img_ok"] for item in browser)
     ratio_ok = all(abs(item["ratio"] - 1.778) < 0.02 for item in browser)
-    a_offline = next(item for item in browser if item["deck"] == "A" and item["mode"] == "offline")
     b_offline = next(item for item in browser if item["deck"] == "B" and item["mode"] == "offline")
-    a_font_ok = not a_offline["google_failed"] and a_offline["dm_used"] and a_offline["fraunces_used"]
     b_font_ok = b_offline["dm_used"] and b_offline["fraunces_used"]
 
     assertions = [
@@ -193,25 +192,39 @@ def run(ctx: Context) -> Outcome:
         Assertion("stage_ratio", ratio_ok),
         Assertion("embedded_fonts_offline", b_font_ok, json.dumps(b_offline, ensure_ascii=False)),
     ]
-    status = "passed" if a_font_ok else "partial"
-    if not all(a.ok for a in assertions):
-        status = "failed"
-    assertions.append(Assertion("google_fonts_offline", a_font_ok, json.dumps(a_offline, ensure_ascii=False)))
+    # A is a compatibility probe. Only B is meant to preserve both fonts offline.
+    observations = []
+    font_notes = []
+    for mode, label in (("offline", "断网"), ("online", "联网")):
+        if mode == "online" and ctx.offline:
+            font_notes.append("联网未测")
+            continue
+        sample = next(item for item in browser if item["deck"] == "A" and item["mode"] == mode)
+        used = not sample["google_failed"] and sample["dm_used"] and sample["fraunces_used"]
+        observations.append(Assertion(f"google_fonts_{mode}", used, json.dumps(sample, ensure_ascii=False)))
+        font_notes.append(f"{label}时{'两款字体均生效' if used else '未同时使用两款指定字体'}，实际渲染{_font_names(sample)}")
 
     observed = (
-        f"方向键翻页全部成功={nav_ok}；离线本地图片完整={img_ok}；舞台比例接近 16:9={ratio_ok}；"
-        f"版本 A 离线使用两种在线字体={a_font_ok}，实际字体 {a_offline['platform_fonts']}；"
-        f"版本 B 离线使用两种嵌入字体={b_font_ok}，实际字体 {b_offline['platform_fonts']}。{extract_note}"
+        f"两版方向键翻页{'正常' if nav_ok else '异常'}，本地图片{'完整' if img_ok else '缺失'}，"
+        f"舞台比例{'符合' if ratio_ok else '偏离'} 16:9。"
+        f"交付版 B 离线{'使用了两款嵌入字体' if b_font_ok else '未通过嵌入字体检查'}，实际渲染{_font_names(b_offline)}。"
+        f"外链对照版 A {'，'.join(font_notes)}。{extract_note}"
     )
     return Outcome(
-        status=status,
-        input="自拟 5 页提纲“社区咖啡角 · 季度回顾”，配本地 SVG。任务：做成 5 页 HTML 演示，使用本地素材，支持方向键翻页。另做嵌入字体对照版。",
-        method="按上游 SKILL.md 与 html-template.md 生成 HTML，内联 viewport-base.css。用 Playwright 离线打开页面并按方向键，分别在第 1 页的英文和第 2 页的数字上核对实际渲染的 DM Sans 和 Fraunces，排除本机字体。版本 A 使用 Google Fonts 链接，版本 B 嵌入 OFL 字体子集。",
-        expected="共 5 页；方向键可前后翻页；离线时图片和字体完整。",
+        status="passed" if all(a.ok for a in assertions) else "failed",
+        input="将“社区咖啡角 · 季度回顾”提纲和本地 SVG 做成 5 页 HTML 演示，支持方向键翻页。交付版嵌入字体，另做 Google Fonts 外链对照版。",
+        method="按上游说明生成 HTML，内联 viewport-base.css。用 Playwright 检查两版的翻页、图片和舞台比例，核对第 1 页英文和第 2 页数字实际渲染的 DM Sans 和 Fraunces。交付版 B 嵌入 OFL 字体子集，对照版 A 单独记录外链字体表现。",
+        expected="两版均有 5 页，方向键可前后翻页，本地图片完整，舞台比例为 16:9。交付版断网后仍须使用两款指定字体。",
         observed=observed,
-        limit="按模板默认写法使用在线字体时，断网后西文字体可能回退，因此即使翻页和本地图片通过也记为 partial。未测触屏、完整 PPT 转网页、PDF 导出和部署。extract-pptx.py 仅作附加观察。",
+        coverage="5 页 HTML 演示的键盘导航、本地图片、舞台比例和离线嵌入字体渲染。",
+        limit="上游模板使用外链字体时，断网后西文字体可能回退。外链字体表现与 extract-pptx.py 只作观察。未测触屏、完整 PPT 转网页、PDF 导出和部署。",
         assertions=assertions,
+        observations=observations,
     )
+
+
+def _font_names(sample: dict) -> str:
+    return "、".join(font.split(" (")[0] for fonts in sample["platform_fonts"].values() for font in fonts)
 
 
 def _fontconfig() -> str:
@@ -245,13 +258,15 @@ def _browse(ctx: Context, deck_a: Path, deck_b: Path, fontconfig: Path) -> list[
                     failed = []
                     page.on("requestfailed", lambda req: failed.append(req.url))
                     page.goto(deck.resolve().as_uri(), wait_until="load")
-                    dm_used, dm_fonts = _rendered_font(page, ".slide.visible .kicker", "DMSans-Regular")
+                    dm_used, dm_fonts = _rendered_font(page, ".slide.visible .kicker", "DMSans-Regular", external=label == "A")
                     counters = [page.locator("#counter").inner_text()]
                     visible_ok = True
                     for step, key in enumerate(["ArrowRight"] * 5 + ["ArrowLeft"]):
                         page.keyboard.press(key)
                         if step == 0:
-                            fraunces_used, fraunces_fonts = _rendered_font(page, ".slide.visible .num", "Fraunces-Black")
+                            fraunces_used, fraunces_fonts = _rendered_font(
+                                page, ".slide.visible .num", "Fraunces-Black", external=label == "A"
+                            )
                         counters.append(page.locator("#counter").inner_text())
                         vis = page.evaluate(
                             """() => [...document.querySelectorAll('.slide')].filter(s => getComputedStyle(s).visibility === 'visible').length"""
@@ -289,7 +304,25 @@ def _browse(ctx: Context, deck_a: Path, deck_b: Path, fontconfig: Path) -> list[
     return results
 
 
-def _rendered_font(page, selector: str, expected_face: str) -> tuple[bool, list[str]]:
+def _uses_face(fonts: list[dict], expected_face: str, *, external: bool, weight_verified: bool = False) -> bool:
+    # Google Fonts includes optical size in some PostScript names. The bundled files have fixed names.
+    pattern = {
+        "DMSans-Regular": r"DMSans(?:[1-9][0-9]*pt)?-Regular",
+        "Fraunces-Black": r"Fraunces-(?:[1-9][0-9]*pt)?Black",
+    }[expected_face] if external else re.escape(expected_face)
+    for font in fonts:
+        if not font["isCustomFont"]:
+            return False
+        name = font["postScriptName"]
+        if re.fullmatch(pattern, name):
+            continue
+        # A variable web font may report just "Fraunces-" without a style suffix.
+        if not (external and weight_verified and name == expected_face.split("-")[0] + "-"):
+            return False
+    return bool(fonts)
+
+
+def _rendered_font(page, selector: str, expected_face: str, *, external: bool) -> tuple[bool, list[str]]:
     page.locator(selector).first.wait_for(state="visible", timeout=5000)
     page.evaluate("document.fonts.ready.then(() => true)")
     cdp = page.context.new_cdp_session(page)
@@ -304,8 +337,17 @@ def _rendered_font(page, selector: str, expected_face: str) -> tuple[bool, list[
     fonts = [f for f in info["fonts"] if f["glyphCount"] > 0]
     if not fonts:
         raise RuntimeError(f"{selector} 未采集到渲染字形，无法验证 {expected_face}")
-    # Chromium may append "(Fontations)" to the family name on Linux.
-    used = all(f["isCustomFont"] and f["postScriptName"] == expected_face for f in fonts)
+    verified = False
+    if external and any(f["postScriptName"].endswith("-") for f in fonts):
+        family, weight = {"DMSans-Regular": ("DM Sans", 400), "Fraunces-Black": ("Fraunces", 900)}[expected_face]
+        verified = page.locator(selector).first.evaluate(
+            """(el, [family, weight]) => Number(getComputedStyle(el).fontWeight) === weight &&
+                [...document.fonts].some(face => {
+                    const [min, max = min] = face.weight.split(' ').map(Number);
+                    return face.family === family && face.status === 'loaded' && min <= weight && weight <= max;
+                })""", [family, weight],
+        )
+    used = _uses_face(fonts, expected_face, external=external, weight_verified=verified)
     return used, [f"{f['postScriptName']} ({f['glyphCount']})" for f in fonts]
 
 

@@ -42,7 +42,9 @@ PYTHONPATH=runner .venv/bin/python -m unittest discover -s regression
 
 `fetch` downloads the pinned commit. Each run verifies the cached commit and working tree. Run `fetch` again to replace older caches. `run --offline` disables fetching and uses offline browser contexts. Use Docker with `--network none` to isolate subprocesses as well.
 
-Rerunning one test updates that record and the summary for the entire output directory. Use `--out` with an empty directory to keep a batch separate. Each record describes its scope in `kind`, `method` and `limit`. These seven tests do not measure how well a model independently completes the tasks.
+Rerunning one test updates that record and the summary for the entire output directory. Use `--out` with an empty directory to keep a batch separate.
+
+In the [latest comparison](results/COMPARISON.md), `status` applies only to the task described in `coverage`. Each record lists scored checks in `meta.assertions`, optional diagnostics in `meta.observations`, and limitations in `value.limit`. These seven tests do not measure how well a model independently completes the tasks.
 
 ## Design notes
 

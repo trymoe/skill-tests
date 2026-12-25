@@ -42,7 +42,9 @@ PYTHONPATH=runner .venv/bin/python -m unittest discover -s regression
 
 `fetch` 联网拉取固定提交。每次复用缓存前都会校验提交及工作树，旧版缓存需要重新 `fetch`。`run --offline` 禁止自动拉取，并使用浏览器离线上下文。需要隔离子进程网络时，请按环境说明使用 Docker 的 `--network none`。
 
-重跑单项会更新该项及同目录的 `summary.json`，其余记录保留。要单独保存本批结果，可用 `--out` 指定空目录。测试范围以各项的 `kind`、`method` 和 `limit` 为准，当前七项没有评估模型独立完成任务的能力。
+重跑单项会更新该项及同目录的 `summary.json`，其余记录保留。要单独保存本批结果，可用 `--out` 指定空目录。
+
+查看[最新对照](results/COMPARISON.md)时，`status` 只评价 `coverage` 所列任务。单项记录的 `meta.assertions` 是计分检查，`meta.observations` 保存额外对照，`value.limit` 说明适用限制。当前七项没有评估模型独立完成任务的能力。
 
 ## 设计要点
 

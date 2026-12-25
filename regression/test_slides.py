@@ -12,6 +12,9 @@ slides = import_module("tests.frontend-slides.run")
 
 
 class SlidesTest(unittest.TestCase):
+    sample = dict(mode="offline", counters=[], nav_ok=True, img_ok=True, ratio=16 / 9,
+                  google_failed=False, dm_used=True, fraunces_used=True, platform_fonts={})
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -27,22 +30,63 @@ class SlidesTest(unittest.TestCase):
 
     def test_embedded_faces_render_offline(self):
         result = slides.run(self.ctx)
-        self.assertEqual(result.status, "partial")
-        self.assertEqual([a.name for a in result.assertions if not a.ok], ["google_fonts_offline"])
+        self.assertEqual(result.status, "passed")
+        self.assertTrue(all(a.ok for a in result.assertions))
+        self.assertEqual([(a.name, a.ok) for a in result.observations], [("google_fonts_offline", False)])
+        self.assertIn("联网未测", result.observed)
+
+    def test_only_external_faces_may_have_optical_sizes(self):
+        for face, sized, wrong in [
+            ("DMSans-Regular", "DMSans9pt-Regular", "DMSans9pt-Bold"),
+            ("Fraunces-Black", "Fraunces-9ptBlack", "Fraunces-9ptSemiBold"),
+            ("Fraunces-Black", "Fraunces-144ptBlack", "Fraunces-144ptBlackItalic"),
+        ]:
+            with self.subTest(face=sized):
+                font = {"postScriptName": sized, "isCustomFont": True}
+                self.assertTrue(slides._uses_face([font], face, external=True))
+                self.assertFalse(slides._uses_face([font], face, external=False))
+                self.assertFalse(slides._uses_face([dict(font, isCustomFont=False)], face, external=True))
+                for other in [wrong, "NotoSansCJKsc-Regular"]:
+                    self.assertFalse(slides._uses_face([font, dict(font, postScriptName=other)], face, external=True))
+
+    def test_incomplete_external_name_requires_verified_weight(self):
+        font = {"postScriptName": "Fraunces-", "isCustomFont": True}
+        self.assertFalse(slides._uses_face([font], "Fraunces-Black", external=True))
+        self.assertTrue(slides._uses_face([font], "Fraunces-Black", external=True, weight_verified=True))
+        self.assertFalse(slides._uses_face([font], "Fraunces-Black", external=False, weight_verified=True))
+        self.assertFalse(slides._uses_face([font], "DMSans-Regular", external=True, weight_verified=True))
 
     def test_no_web_fonts_or_failed_requests(self):
         # No stylesheet request is made, so google_failed is false even when both fonts fall back.
         with patch.object(slides, "TEMPLATE", slides.TEMPLATE.replace("__FONTS__", "")):
             result = slides.run(self.ctx)
         self.assertEqual(result.status, "failed")
-        self.assertEqual({a.name for a in result.assertions if not a.ok}, {"embedded_fonts_offline", "google_fonts_offline"})
+        self.assertEqual([a.name for a in result.assertions if not a.ok], ["embedded_fonts_offline"])
+        self.assertFalse(result.observations[0].ok)
         self.assertTrue(self.ctx.versions["chromium"])
 
+    def test_external_font_modes_are_independent_observations(self):
+        self.ctx.offline = False
+        decks = [dict(self.sample, deck="A", mode="online"), dict(self.sample, deck="A", google_failed=True),
+                 dict(self.sample, deck="B", mode="online"), dict(self.sample, deck="B")]
+        with patch.object(slides, "_browse", return_value=decks):
+            result = slides.run(self.ctx)
+        self.assertEqual(result.status, "passed")
+        self.assertEqual({a.name: a.ok for a in result.observations},
+                         {"google_fonts_offline": False, "google_fonts_online": True})
+        self.assertNotIn("联网未测", result.observed)
+
     def test_dm_sans_alone_cannot_pass_embedded_check(self):
-        sample = dict(mode="offline", counters=[], nav_ok=True, img_ok=True, ratio=16 / 9,
-                      google_failed=False, dm_used=True, fraunces_used=True, platform_fonts={})
-        decks = [dict(sample, deck="A"), dict(sample, deck="B", fraunces_used=False)]
+        decks = [dict(self.sample, deck="A"), dict(self.sample, deck="B", fraunces_used=False)]
         with patch.object(slides, "_browse", return_value=decks):
             result = slides.run(self.ctx)
         self.assertEqual(result.status, "failed")
         self.assertEqual([a.name for a in result.assertions if not a.ok], ["embedded_fonts_offline"])
+
+    def test_both_decks_still_need_working_slides(self):
+        decks = [dict(self.sample, deck="A", img_ok=False), dict(self.sample, deck="B", nav_ok=False, ratio=1)]
+        with patch.object(slides, "_browse", return_value=decks):
+            result = slides.run(self.ctx)
+        self.assertEqual(result.status, "failed")
+        self.assertEqual({a.name for a in result.assertions if not a.ok},
+                         {"keyboard_nav", "local_image_offline", "stage_ratio"})

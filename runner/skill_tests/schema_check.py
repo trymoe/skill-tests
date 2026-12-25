@@ -78,6 +78,10 @@ def validate_skill(data: dict[str, Any]) -> None:
 
 def validate_result(data: dict[str, Any]) -> None:
     validate(data, load_schema("result.schema.json"))
+    meta = data["meta"]
+    if "coverage" in meta and data["value"]["status"] == "passed":
+        if not meta["assertions"] or not all(a["ok"] for a in meta["assertions"]):
+            raise SchemaError("passed 需要有计分检查且全部通过")
 
 
 def load_json(path: Path) -> Any:

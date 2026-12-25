@@ -69,8 +69,8 @@ def run(ctx: Context) -> Outcome:
     if len(actual) != len(expected):
         mismatch = f"实得 {len(actual)} 行，预期 {len(expected)} 行"
 
-    corrected = any(
-        cell and _normalize(cell) != cell for item in raw for row in item["table"] for cell in row
+    corrected = sum(
+        1 for item in raw for row in item["table"] for cell in row if cell and _normalize(cell) != cell
     )
     hidden_amount = any(
         (item["page"], i) in smudges and len(row) == 4 and row[3]
@@ -83,27 +83,28 @@ def run(ctx: Context) -> Outcome:
         Assertion("smudge_detected", smudges == {(5, 2)}, str(sorted(smudges))),
         Assertion("csv_matches_all_cells", not mismatch, mismatch),
     ]
-    if not all(a.ok for a in assertions):
-        status = "failed"
-    elif corrected or hidden_amount:
-        status = "partial"
-    else:
-        status = "passed"
+    observations = [
+        Assertion("raw_glyphs_match", corrected == 0, f"{corrected} 个单元格需规范化字形"),
+        Assertion("raw_masked_amount_blank", not hidden_amount),
+    ]
 
+    masks = "、".join(f"第 {p} 页第 {i} 行" for p, i in sorted(smudges)) or "未检出"
     observed = (
-        f"图片转换退出码 {convert.returncode}，三页表格结构正确={pages_ok}，表头正确={headers_ok}。"
-        f"检测到遮挡的金额格（页码、数据行号）为 {sorted(smudges)}。"
-        f"最终 CSV 的页码、日期、类别、项目与金额逐格一致={not mismatch}。{mismatch}"
-        f"原始文本需规范化={corrected}，文字层仍读出被遮挡金额={hidden_amount}。"
+        f"图片转换退出码 {convert.returncode}，三页表格结构与表头{'正确' if headers_ok else '异常'}。"
+        f"遮挡位置为{masks}。最终 CSV 共 {len(actual)} 行，"
+        f"{mismatch or '页码、日期、类别、项目与金额逐格一致，遮挡金额已留空'}。"
+        f"原始提取有 {corrected} 个单元格需规范化字形，文字层{'仍可' if hidden_amount else '未'}读出遮挡金额。"
     )
     return Outcome(
-        status=status,
+        status="passed" if all(a.ok for a in assertions) else "failed",
+        coverage="文字型 PDF 的上游转图、表格提取、合并行处理与遮挡金额留空",
         input="生成 6 页中文费用报告。第 3～5 页各有费用表，第 4 页“办公”跨两行，第 5 页一笔金额被遮挡但文字层仍有数值。提取明细并附页码，无法辨认的金额留空。",
-        method="用 pdfplumber 提取表格，运行上游 convert_pdf_to_images.py，按渲染图识别遮挡金额。规范化字形、补全合并类别，回读 CSV 逐格核对。",
+        method="运行上游 convert_pdf_to_images.py 转图。测试代码用 pdfplumber 提取表格，按渲染图识别遮挡金额，规范化字形并补全合并类别。回读 CSV 逐格核对。",
         expected="三页表头正确，9 行的页码、日期、类别、项目、可见金额与页面一致，涂污金额留空。",
         observed=observed,
-        limit="原始文本需要校正或读出不可见金额时，最终 CSV 全部正确也只记 partial。只测文字型 PDF，未测扫描件 OCR 和跨页表。",
+        limit="原始文字层可能包含不可见金额。按本例的深色遮挡做图像复核后才交付 CSV。未测其他遮挡样式、扫描件 OCR 和跨页表。",
         assertions=assertions,
+        observations=observations,
     )
 
 

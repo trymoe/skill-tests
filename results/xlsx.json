@@ -63,6 +63,7 @@
         "ok": true
       }
     ],
+    "coverage": "跨文件去重、按月汇总、保留原始页和修改后的公式重算",
     "versions": {
       "os": "Linux 7.2.12-orbstack-00394-gbecdd6130068 (Ubuntu 24.04.5 LTS)",
       "arch": "aarch64",

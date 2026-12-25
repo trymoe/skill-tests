@@ -90,6 +90,7 @@ def run(ctx: Context) -> Outcome:
     )
     return Outcome(
         status=status,
+        coverage="正文替换，保留页眉、表格和分页，校验可编辑性与渲染页数",
         input="脚本生成 2 页文档：页眉含“星河项目”，正文 4 处项目名（1 处拆成两个 run），1 个 4×3 表格，1 个分页符。任务：在副本中把项目名称换成“远山项目”，保留表格和页眉。",
         method="按上游编辑流程：复制、解包、merge_runs.py、只改正文 XML、重新打包；validate.py --original；pandoc 读正文；比对页眉、表格、分页和原稿哈希；soffice 转 PDF；python-docx 打开另存。",
         expected="正文 4 处均改为“远山项目”；表格、页眉、分页不变；原稿不变；文件可再编辑；校验通过。",

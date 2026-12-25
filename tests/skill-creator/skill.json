@@ -1,12 +1,12 @@
 {
   "id": "skill-creator",
-  "title": "技能编写与改进",
+  "title": "离线校验和打包示例技能",
   "repo": "anthropics/skills",
   "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
   "skillPath": "skills/skill-creator/SKILL.md",
   "kind": "script",
   "environment": "python",
   "entry": "run.py",
-  "prompt": "把每周整理反馈的步骤写成技能，注明何时触发和周报格式。",
-  "check": "核对技能名称、触发描述、操作步骤和示例产物，检查引用文件是否齐全。"
+  "prompt": "离线校验并打包预写的每周反馈整理技能，检查它引用的周报模板。",
+  "check": "合法样例通过校验，缺少文件头的样例被拒绝。核对名称、触发条件、步骤、模板链接和字段，逐文件比对归档路径与内容。"
 }

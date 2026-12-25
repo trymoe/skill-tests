@@ -103,10 +103,8 @@ def run(ctx: Context) -> Outcome:
         Assertion("reedit_validate", validate2.returncode == 0),
         Assertion("title_editable", title_found),
         Assertion("rendered", pdf_ok, render_note),
-        Assertion("thumbnail", thumbs.returncode == 0, (thumbs.stdout + thumbs.stderr)[-200:]),
     ]
-    hard = [a for a in assertions if a.name != "thumbnail"]
-    status = "passed" if all(a.ok for a in hard) else "failed"
+    status = "passed" if all(a.ok for a in assertions) else "failed"
     observed = (
         f"slide_text 含新标题={('本季度总结' in text.stdout)}；validate 退出码 {validate.returncode}；"
         f"原稿 sha256 前后{'相同' if before == after else '不同'}；母版/版式/主题{'一致' if masters_same else '有差异'}；"
@@ -115,6 +113,8 @@ def run(ctx: Context) -> Outcome:
     )
     return Outcome(
         status=status,
+        coverage="单页标题编辑，保留母版、表格和备注，校验再编辑与渲染",
+        observations=[Assertion("thumbnail", thumbs.returncode == 0, (thumbs.stdout + thumbs.stderr)[-200:])],
         input="脚本生成 3 页演示稿：第 2 页标题“季度业绩概览”和 4×3 表格，三页均有讲者备注。任务：在副本中把第 2 页标题改为“本季度总结”，保留母版和讲者备注。",
         method="按上游 SKILL.md 编辑流程：复制、解包、只改 slide2 标题文字、在解包目录内重新打包；运行 slide_text.py、validate.py --original、soffice 转 PDF、pdftoppm、thumbnail.py；比对原稿哈希与母版/备注 XML；再用 python-pptx 打开并改标题另存。",
         expected="原稿不变；副本第 2 页标题变为“本季度总结”且可再编辑；表格和三页备注仍在；母版不变；校验通过。",

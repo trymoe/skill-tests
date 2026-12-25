@@ -11,8 +11,8 @@ from unittest.mock import patch
 
 from skill_tests import cli, context, fetch
 from skill_tests.catalog import discover
-from skill_tests.context import Outcome
-from skill_tests.schema_check import SchemaError, load_json, validate_skill
+from skill_tests.context import Assertion, Outcome
+from skill_tests.schema_check import SchemaError, load_json, validate_result, validate_skill
 
 
 class RunnerTest(unittest.TestCase):
@@ -75,7 +75,7 @@ class RunnerTest(unittest.TestCase):
                                    ("expected", 2000), ("observed", 2000), ("limit", 2000)]:
                 for size in (maximum - 1, maximum, maximum + 1):
                     with self.subTest(field=field, size=size):
-                        outcome = Outcome("passed", "a", "b", "c", "d", "e")
+                        outcome = Outcome("passed", "a", "b", "c", "d", "e", "长度边界", [Assertion("input", True)])
                         if field == "environment":
                             outcome.environment_extra = ["测" * (size - len("test；"))]
                         else:
@@ -88,6 +88,25 @@ class RunnerTest(unittest.TestCase):
                         else:
                             self.assertEqual(value["status"], "passed")
                             self.assertEqual(len(value[field]), size)
+
+    def test_only_scored_checks_gate_pass_and_coverage_reaches_summary(self):
+        outcome = Outcome("passed", "a", "b", "c", "d", "e", "校验交付物",
+                          assertions=[Assertion("delivery", True)], observations=[Assertion("raw", False)])
+        with (
+            patch.object(cli, "ensure_fetched"),
+            patch.object(context, "collect", return_value={"os": "test"}),
+            patch.object(cli, "_load_entry") as entry,
+        ):
+            entry.return_value.run.return_value = outcome
+            self.assertEqual(cli.cmd_run([self.test.id], offline=True, out=self.out), 0)
+        result = load_json(self.out / f"{self.test.id}.json")
+        self.assertEqual(result["value"]["status"], "passed")
+        self.assertEqual(result["meta"]["observations"], [{"name": "raw", "ok": False}])
+        self.assertEqual(load_json(self.out / "summary.json")["results"][0]["coverage"], outcome.coverage)
+        for checks in ([], [{"name": "delivery", "ok": False}]):
+            result["meta"]["assertions"] = checks
+            with self.assertRaisesRegex(SchemaError, "计分检查"):
+                validate_result(result)
 
     def test_subset_preserves_directory_summary_and_detects_drift(self):
         with patch.object(cli, "collect", return_value={"os": "test"}):

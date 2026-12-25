@@ -74,6 +74,7 @@
         "detail": "pages=2 soffice=0"
       }
     ],
+    "coverage": "正文替换，保留页眉、表格和分页，校验可编辑性与渲染页数",
     "versions": {
       "os": "Linux 7.2.12-orbstack-00394-gbecdd6130068 (Ubuntu 24.04.5 LTS)",
       "arch": "aarch64",

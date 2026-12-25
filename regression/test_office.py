@@ -60,19 +60,40 @@ class OfficeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "merged.xlsx 按月汇总!B2"):
             xlsx.run(self.ctx)
 
-    def test_empty_archive_members_and_validator_crash_fail(self):
+    def _run_creator(self, *, corrupt=False):
         def simulate(cmd, **kwargs):
             if "-m" in cmd:
                 package = Path(cmd[-1]) / "weekly-feedback-digest.skill"
                 with zipfile.ZipFile(package, "w") as zf:
                     for file in Path(cmd[-2]).rglob("*.md"):
-                        zf.writestr(file.relative_to(self.work).as_posix(), b"")
+                        zf.writestr(file.relative_to(self.work).as_posix(), b"" if corrupt else file.read_bytes())
                 return CompletedProcess(cmd, 0, "", "")
             if cmd[-1].endswith("bad-skill"):
-                return CompletedProcess(cmd, 1, "", "FileNotFoundError")
+                if corrupt:
+                    return CompletedProcess(cmd, 1, "", "FileNotFoundError")
+                return CompletedProcess(cmd, 1, "No YAML frontmatter found", "")
             return CompletedProcess(cmd, 0, "Skill is valid!", "")
 
         self.ctx.run.side_effect = simulate
-        result = creator.run(self.ctx)
+        return creator.run(self.ctx)
+
+    def test_creator_verified_package_passes(self):
+        self.assertEqual(self._run_creator().status, "passed")
+
+    def test_creator_empty_template_fails_even_when_archived_exactly(self):
+        with patch.object(creator, "TEMPLATE", ""):
+            result = self._run_creator()
+        self.assertEqual(result.status, "failed")
+        self.assertEqual([a.name for a in result.assertions if not a.ok], ["template_fields"])
+
+    def test_creator_broken_template_target_fails_even_with_correct_label(self):
+        broken = creator.SKILL_MD.replace("](references/", "](missing/")
+        with patch.object(creator, "SKILL_MD", broken):
+            result = self._run_creator()
+        self.assertEqual(result.status, "failed")
+        self.assertEqual([a.name for a in result.assertions if not a.ok], ["template_link"])
+
+    def test_empty_archive_members_and_validator_crash_fail(self):
+        result = self._run_creator(corrupt=True)
         self.assertEqual(result.status, "failed")
         self.assertEqual({a.name for a in result.assertions if not a.ok}, {"validate_bad", "package_contents"})

@@ -9,7 +9,7 @@
    - 用脚本生成合成输入；
    - 从 `ctx.skill_checkout` 读取运行时拉取的上游文件；
    - 运行必要脚本并做断言；
-   - 返回 `Outcome`，写全站内要求的说明字段。
+   - 返回 `Outcome`，用 `coverage` 概括任务范围，用 `limit` 说明未测内容，写全站内字段。
 5. 本地执行：
 
 ```bash
@@ -30,5 +30,5 @@
 
 - 测试入口必须是 `run(ctx)`。
 - 路径一律通过 `ctx.work`、`ctx.skill_checkout`、`ctx.root` 取得。
-- 断言失败应体现在 `status` 与 `meta.assertions`，不要只打印日志。
+- 计分项放入 `assertions`，额外对照放入 `observations`。关键项失败必须记为 `failed`，不可只打印日志。
 - 中文结果字段要写清日期以外的环境、输入、操作、预期、实际和限制。
