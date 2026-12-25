@@ -1,0 +1,9 @@
+{
+  "name": "TryMoe skill-tests",
+  "build": {
+    "dockerfile": "../environments/all/Dockerfile",
+    "context": ".."
+  },
+  "workspaceFolder": "/opt/skill-tests",
+  "postCreateCommand": "python -m skill_tests list"
+}

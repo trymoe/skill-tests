@@ -1,0 +1,12 @@
+{
+  "id": "example-skill",
+  "title": "示例技能",
+  "repo": "owner/repo",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "skillPath": "skills/example-skill/SKILL.md",
+  "kind": "exercise",
+  "environment": "python",
+  "entry": "run.py",
+  "prompt": "站内示例任务",
+  "check": "站内检查要点"
+}

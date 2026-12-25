@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://try.moe/skill-tests/schema/skill.schema.json",
+  "title": "TryMoe skill test metadata",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "repo",
+    "commit",
+    "skillPath",
+    "kind",
+    "environment",
+    "entry"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,79}$"
+    },
+    "title": { "type": "string", "minLength": 1 },
+    "repo": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "skillPath": { "type": "string", "minLength": 1 },
+    "kind": {
+      "type": "string",
+      "enum": ["script", "program", "simulation", "exercise"]
+    },
+    "environment": {
+      "type": "string",
+      "enum": ["python", "office", "browser", "all"]
+    },
+    "entry": { "type": "string", "minLength": 1 },
+    "prompt": { "type": "string" },
+    "check": { "type": "string" },
+    "notes": { "type": "string" }
+  }
+}

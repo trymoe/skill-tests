@@ -1,0 +1,64 @@
+name: skill-tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3-venv python3-pip \
+            libreoffice-impress libreoffice-writer libreoffice-calc \
+            poppler-utils pandoc zip unzip \
+            fonts-noto-cjk fontconfig \
+            git
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Bootstrap locked Python dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r environments/python/requirements.lock
+          .venv/bin/python -m playwright install --with-deps chromium
+
+      - name: Fetch pinned upstream skills
+        run: |
+          export PYTHONPATH="$PWD/runner"
+          .venv/bin/python -m skill_tests fetch
+
+      - name: Run all tests offline
+        run: |
+          export PYTHONPATH="$PWD/runner"
+          export SKILL_TESTS_OFFLINE=1
+          .venv/bin/python -m skill_tests run --offline --out results/ci
+
+      - name: Validate result JSON
+        if: always()
+        run: |
+          export PYTHONPATH="$PWD/runner"
+          .venv/bin/python -m skill_tests validate-results results/ci/*.json
+
+      - name: Upload result JSON
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: skill-test-results
+          path: results/ci/*.json

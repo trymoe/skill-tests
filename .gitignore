@@ -1,0 +1,36 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Node
+node_modules/
+environments/node/node_modules/
+
+# Fetched upstream skills (never commit)
+.cache/
+
+# Generated workspaces and bulky artifacts
+.work/
+results/work/
+results/ci/
+*.pptx
+*.xlsx
+*.docx
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.skill
+
+# Keep documented result JSON
+!results/*.json
+!results/README.md
+
+# OS / editor
+.DS_Store
+*.swp
+.idea/
+.vscode/

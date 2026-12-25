@@ -1,1 +1,51 @@
-# skill-tests
+# TryMoe Skills 测试仓库
+
+本仓库为 [萌测 TryMoe Skills 库](https://try.moe/skills) 提供可复现测试。每个技能固定到上游 GitHub 的某个 commit，任何人都可以按同一入口重跑，并得到与站内「测试结果」字段对应的 JSON。
+
+This repository is the reproducible test harness for TryMoe Skills. Upstream skill sources are fetched at a pinned commit at runtime and are not vendored here.
+
+## 目录结构
+
+```
+docs/                 测试规范、环境说明
+schema/               元数据与结果 JSON Schema
+runner/skill_tests/   统一运行入口
+environments/         按环境划分的依赖、锁文件、Dockerfile、devcontainer
+tests/<skill-id>/     每个技能一份元数据与测试脚本
+templates/skill-test/ 新增测试模板
+results/              最近一次实际跑出的结果 JSON
+.github/workflows/    离线跑全部测试的 CI
+```
+
+## 快速开始
+
+```bash
+./scripts/bootstrap.sh
+./scripts/run.sh fetch
+./scripts/run.sh run --offline
+```
+
+常用命令：
+
+```bash
+PYTHONPATH=runner .venv/bin/python -m skill_tests list
+PYTHONPATH=runner .venv/bin/python -m skill_tests fetch pptx xlsx
+PYTHONPATH=runner .venv/bin/python -m skill_tests run pdf --offline --out results
+PYTHONPATH=runner .venv/bin/python -m skill_tests validate-results results/*.json
+```
+
+`fetch` 需要网络，用来按固定 commit 拉取上游。`run --offline` 假定上游已在 `.cache/upstream/`，测试过程不再访问第三方服务。
+
+## 设计要点
+
+- 不把上游技能源码或脚本放进本仓库。许可证不明确的第三方内容只在运行时按 commit 拉取。
+- 测试输入一律由脚本生成合成数据，不使用真实客户文件。
+- 大体积产物（pptx/xlsx/docx/pdf/截图）只写在 `.work/`，不提交。
+- 结果 JSON 的 `value` 字段与站内测试结果一致：`kind`、`status`、`testedAt`、`environment`、`input`、`method`、`expected`、`observed`、`limit`。
+- 不同技能使用不同环境配置：`python`、`office`（LibreOffice / Poppler / Pandoc）、`browser`（Chrome 或 Chromium + Playwright）。
+
+更细的判定标准见 [docs/SPEC.md](docs/SPEC.md)，环境见 [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md)，新增测试见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 许可证
+
+本仓库代码与文档使用 MIT，版权归 TryMoe。测试夹具中的 DM Sans、Fraunces 字体子集遵循 SIL Open Font License 1.1。上游技能仍遵循其各自许可证，本仓库不再分发它们。

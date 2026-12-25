@@ -1,0 +1,34 @@
+# 贡献指南
+
+## 新增一个测试
+
+1. 确认技能符合 [docs/SPEC.md](docs/SPEC.md) 的收录范围。
+2. 复制 `templates/skill-test/` 为 `tests/<skill-id>/`。
+3. 填写 `skill.json`：`id`、上游 `repo`、40 位 `commit`、`skillPath`、`kind`、环境配置、入口脚本。
+4. 在 `run.py` 中实现 `run(ctx)`：
+   - 用脚本生成合成输入；
+   - 从 `ctx.skill_checkout` 读取运行时拉取的上游文件；
+   - 运行必要脚本并做断言；
+   - 返回 `Outcome`，写全站内要求的说明字段。
+5. 本地执行：
+
+```bash
+./scripts/run.sh fetch <skill-id>
+./scripts/run.sh run <skill-id> --offline
+```
+
+6. 确认 `results/<skill-id>.json` 通过 `validate-results`。
+7. 不要提交上游源码、密钥、真实业务数据和大体积产物。
+
+## 更新已有测试
+
+- 上游 commit 变更时，先改 `skill.json`，再重跑，并以新结果为准。
+- 不要为了贴近旧结论而改断言。
+- 若实际结果从 passed 变为 partial 或 failed，直接记录。
+
+## 代码约定
+
+- 测试入口必须是 `run(ctx)`。
+- 路径一律通过 `ctx.work`、`ctx.skill_checkout`、`ctx.root` 取得。
+- 断言失败应体现在 `status` 与 `meta.assertions`，不要只打印日志。
+- 中文结果字段要写清日期以外的环境、输入、操作、预期、实际和限制。
