@@ -10,10 +10,10 @@ from pathlib import Path
 
 from .catalog import SkillTest, discover
 from .context import Context, Outcome
-from .envinfo import collect
+from .envinfo import collect, today
 from .fetch import ensure_fetched
-from .paths import RESULTS, ROOT
-from .schema_check import validate_result
+from .paths import RESULTS
+from .schema_check import load_json, validate_result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -27,10 +27,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p_run = sub.add_parser("run", help="运行测试并写出标准化结果 JSON")
     p_run.add_argument("ids", nargs="*")
-    p_run.add_argument("--offline", action="store_true", help="测试阶段不访问网络；上游须已 fetch")
+    p_run.add_argument("--offline", action="store_true", help="仅使用已验证的上游缓存，浏览器离线运行。子进程网络需另行隔离")
     p_run.add_argument("--out", default=str(RESULTS), help="结果输出目录")
 
-    p_val = sub.add_parser("validate-results", help="按 JSON Schema 校验结果文件")
+    p_val = sub.add_parser("validate-results", help="校验单项结果，遇到 summary.json 时核对同目录的全部结果")
     p_val.add_argument("paths", nargs="*")
 
     args = parser.parse_args(argv)
@@ -53,10 +53,40 @@ def cmd_list() -> int:
 
 def cmd_fetch(ids: list[str]) -> int:
     tests = discover(ids or None)
+    failed = False
     for test in tests:
-        path = ensure_fetched(test, offline=False)
+        try:
+            path = ensure_fetched(test, offline=False)
+        except (OSError, RuntimeError) as exc:
+            failed = True
+            print(f"fetch {test.id} failed: {exc}", file=sys.stderr)
+            continue
         print(f"fetched {test.id}: {path}")
-    return 0
+    return int(failed)
+
+
+def _read_result(path: Path) -> dict:
+    data = load_json(path)
+    validate_result(data)
+    if path.stem != data["id"]:
+        raise ValueError(f"{path}: 文件名与结果 id 不符")
+    return data
+
+
+def _directory_summary(out: Path) -> dict:
+    rows = []
+    for path in sorted(out.glob("*.json")):
+        if path.name == "summary.json":
+            continue
+        data = _read_result(path)
+        value = data["value"]
+        rows.append({"id": data["id"], "status": value["status"], "kind": value["kind"]})
+    return {
+        "schemaVersion": 1,
+        "count": len(rows),
+        "failed": sum(row["status"] == "failed" for row in rows),
+        "results": rows,
+    }
 
 
 def cmd_run(ids: list[str], *, offline: bool, out: Path) -> int:
@@ -65,29 +95,21 @@ def cmd_run(ids: list[str], *, offline: bool, out: Path) -> int:
     tests = discover(ids or None)
     out.mkdir(parents=True, exist_ok=True)
     failed = 0
-    bundle = []
     for test in tests:
         result = run_one(test, offline=offline)
         path = out / f"{test.id}.json"
         path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        bundle.append(result)
         status = result["value"]["status"]
         print(f"{test.id}: {status} -> {path}")
         if status == "failed":
             failed += 1
-    summary = {
-        "schemaVersion": 1,
-        "count": len(bundle),
-        "failed": failed,
-        "results": [
-            {"id": r["id"], "status": r["value"]["status"], "kind": r["value"]["kind"]} for r in bundle
-        ],
-    }
+    summary = _directory_summary(out)
     (out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return 1 if failed else 0
 
 
 def run_one(test: SkillTest, *, offline: bool) -> dict:
+    ctx = None
     try:
         ensure_fetched(test, offline=offline)
         ctx = Context(test, offline=offline)
@@ -97,7 +119,7 @@ def run_one(test: SkillTest, *, offline: bool) -> dict:
         validate_result(result)
         return result
     except Exception as exc:
-        versions = collect()
+        versions = ctx.versions if ctx is not None else collect()
         tb = traceback.format_exc()
         result = {
             "schemaVersion": 1,
@@ -107,10 +129,10 @@ def run_one(test: SkillTest, *, offline: bool) -> dict:
             "value": {
                 "kind": test.kind,
                 "status": "failed",
-                "testedAt": __import__("datetime").date.today().isoformat(),
+                "testedAt": today(),
                 "environment": (versions.get("os", "") + "；Python " + versions.get("python", ""))[:500],
-                "input": "测试未能完成输入准备或运行。",
-                "method": "统一入口捕获到未处理异常。",
+                "input": "测试未能完成输入准备、运行或结果校验。",
+                "method": "统一入口在准备、执行或校验结果时捕获异常。",
                 "expected": "测试应完整跑完并给出 passed、partial 或 failed 的业务结论。",
                 "observed": f"{type(exc).__name__}: {exc}"[:2000],
                 "limit": tb[:2000],
@@ -135,7 +157,10 @@ def _load_entry(test: SkillTest):
         raise RuntimeError(f"cannot load {path}")
     module = importlib.util.module_from_spec(spec)
     sys.path.insert(0, str(test.directory))
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.pop(0)
     if not hasattr(module, "run"):
         raise RuntimeError(f"{path} must define run(ctx)")
     return module
@@ -147,11 +172,11 @@ def _to_result(test: SkillTest, ctx: Context, outcome: Outcome, *, offline: bool
         "status": outcome.status,
         "testedAt": ctx.tested_at(),
         "environment": ctx.environment_text(outcome.environment_extra),
-        "input": outcome.input[:2000],
-        "method": outcome.method[:2000],
-        "expected": outcome.expected[:2000],
-        "observed": outcome.observed[:2000],
-        "limit": outcome.limit[:2000],
+        "input": outcome.input,
+        "method": outcome.method,
+        "expected": outcome.expected,
+        "observed": outcome.observed,
+        "limit": outcome.limit,
     }
     return {
         "schemaVersion": 1,
@@ -175,12 +200,22 @@ def _to_result(test: SkillTest, ctx: Context, outcome: Outcome, *, offline: bool
 
 def cmd_validate(paths: list[str]) -> int:
     files = [Path(p) for p in paths] if paths else sorted(RESULTS.glob("*.json"))
-    files = [p for p in files if p.name != "summary.json"]
     if not files:
         print("no result files", file=sys.stderr)
         return 1
     for path in files:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        validate_result(data)
+        try:
+            if path.name == "summary.json":
+                data = load_json(path)
+                expected = _directory_summary(path.parent)
+                if not expected["count"] or data != expected or any(
+                    type(data[k]) is not int for k in ("schemaVersion", "count", "failed")
+                ):
+                    raise ValueError("汇总与同目录单项结果不一致")
+            else:
+                _read_result(path)
+        except (OSError, ValueError) as exc:
+            print(f"{path}: {exc}", file=sys.stderr)
+            return 1
         print(f"ok {path}")
     return 0

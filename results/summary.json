@@ -25,7 +25,7 @@
     },
     {
       "id": "reconciliation",
-      "status": "passed",
+      "status": "partial",
       "kind": "exercise"
     },
     {

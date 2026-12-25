@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 from docx import Document
 from docx.enum.text import WD_BREAK
@@ -137,17 +138,10 @@ def _member_hash(archive: Path, name: str) -> str:
         return hashlib.sha256(zf.read(name)).hexdigest()
 
 
-def _table_sig(path: Path) -> tuple:
-    xml = zipfile.ZipFile(path).read("word/document.xml").decode("utf-8")
-    m = re.search(r"<w:tbl[\s>].*?</w:tbl>", xml, re.S)
-    if not m:
-        return ()
-    t = m.group(0)
-    return (
-        re.findall(r"<w:gridCol[^/]*/>", t),
-        len(re.findall(r"<w:tc[ >]", t)),
-        re.sub(r"<[^>]+>", "", t),
-    )
+def _table_sig(path: Path) -> list[str]:
+    with zipfile.ZipFile(path) as zf:
+        document = ElementTree.fromstring(zf.read("word/document.xml"))
+    return [ElementTree.canonicalize(ElementTree.tostring(table)) for table in document.iter(qn("w:tbl"))]
 
 
 def _page_breaks(path: Path) -> int:

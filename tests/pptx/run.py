@@ -4,7 +4,7 @@ import zipfile
 from pathlib import Path
 
 from pptx import Presentation
-from pptx.util import Emu, Inches, Pt
+from pptx.util import Inches, Pt
 
 from skill_tests.context import Assertion, Context, Outcome
 
@@ -36,16 +36,13 @@ def run(ctx: Context) -> Outcome:
     )
     after = ctx.sha256(original)
 
-    masters_same = _xml_same(original, edited, ["ppt/slideMasters/slideMaster1.xml", "ppt/slideLayouts/slideLayout1.xml", "ppt/theme/theme1.xml"])
-    notes_same = _xml_same(
-        original,
-        edited,
-        ["ppt/notesSlides/notesSlide1.xml", "ppt/notesSlides/notesSlide2.xml", "ppt/notesSlides/notesSlide3.xml"],
+    changed = _changed_parts(original, edited)
+    masters_same = not any(
+        name.startswith(("ppt/slideMasters/", "ppt/slideLayouts/", "ppt/theme/", "ppt/slides/_rels/"))
+        for name in changed
     )
-    slides = {
-        name: _member_hash(original, name) == _member_hash(edited, name)
-        for name in ["ppt/slides/slide1.xml", "ppt/slides/slide2.xml", "ppt/slides/slide3.xml"]
-    }
+    notes_same = not any(name.startswith("ppt/notesSlides/") for name in changed)
+    only_slide2 = changed == {"ppt/slides/slide2.xml"}
 
     reopened = Presentation(str(edited))
     notes = []
@@ -101,7 +98,7 @@ def run(ctx: Context) -> Outcome:
         Assertion("validate_passed", validate.returncode == 0 and "PASSED" in (validate.stdout + validate.stderr), (validate.stdout + validate.stderr)[-200:]),
         Assertion("masters_same", masters_same),
         Assertion("notes_same", notes_same and all(notes)),
-        Assertion("only_slide2_changed", slides["ppt/slides/slide1.xml"] and (not slides["ppt/slides/slide2.xml"]) and slides["ppt/slides/slide3.xml"]),
+        Assertion("only_slide2_changed", only_slide2, str(sorted(changed))),
         Assertion("table_kept", table_ok),
         Assertion("reedit_validate", validate2.returncode == 0),
         Assertion("title_editable", title_found),
@@ -113,7 +110,7 @@ def run(ctx: Context) -> Outcome:
     observed = (
         f"slide_text 含新标题={('本季度总结' in text.stdout)}；validate 退出码 {validate.returncode}；"
         f"原稿 sha256 前后{'相同' if before == after else '不同'}；母版/版式/主题{'一致' if masters_same else '有差异'}；"
-        f"三页备注{'保留' if notes_same else '有变化'}；仅 slide2 变化={assertions[5].ok}；"
+        f"三页备注{'保留' if notes_same else '有变化'}；仅 slide2 变化={only_slide2}；"
         f"再编辑校验退出码 {validate2.returncode}；{render_note}；thumbnail 退出码 {thumbs.returncode}。"
     )
     return Outcome(
@@ -174,12 +171,7 @@ def _repack(unpacked: Path, dest: Path) -> None:
                 zf.write(file, file.relative_to(unpacked).as_posix())
 
 
-def _member_hash(archive: Path, name: str) -> str:
-    import hashlib
-
-    with zipfile.ZipFile(archive) as zf:
-        return hashlib.sha256(zf.read(name)).hexdigest()
-
-
-def _xml_same(a: Path, b: Path, names: list[str]) -> bool:
-    return all(_member_hash(a, n) == _member_hash(b, n) for n in names)
+def _changed_parts(original: Path, edited: Path) -> set[str]:
+    with zipfile.ZipFile(original) as a, zipfile.ZipFile(edited) as b:
+        before, after = set(a.namelist()), set(b.namelist())
+        return (before ^ after) | {name for name in before & after if a.read(name) != b.read(name)}

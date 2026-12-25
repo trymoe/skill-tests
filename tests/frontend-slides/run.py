@@ -182,9 +182,8 @@ def run(ctx: Context) -> Outcome:
     ratio_ok = all(abs(item["ratio"] - 1.778) < 0.02 for item in browser)
     a_offline = next(item for item in browser if item["deck"] == "A" and item["mode"] == "offline")
     b_offline = next(item for item in browser if item["deck"] == "B" and item["mode"] == "offline")
-    a_font_fallback = a_offline["google_failed"] or (not a_used_dm)
-    b_font_ok = _uses_family(b_offline, "DM Sans") or (b_offline["dm_loaded"] and b_offline["fraunces_loaded"])
-    a_used_dm = _uses_family(a_offline, "DM Sans")
+    a_font_ok = not a_offline["google_failed"] and a_offline["dm_used"] and a_offline["fraunces_used"]
+    b_font_ok = b_offline["dm_used"] and b_offline["fraunces_used"]
 
     assertions = [
         Assertion("skill_requires_local_stage", "viewport-base.css" in skill_text and "16:9" in skill_text),
@@ -192,32 +191,26 @@ def run(ctx: Context) -> Outcome:
         Assertion("keyboard_nav", nav_ok, json.dumps([{k: i[k] for k in ('deck', 'mode', 'counters')} for i in browser], ensure_ascii=False)),
         Assertion("local_image_offline", img_ok),
         Assertion("stage_ratio", ratio_ok),
-        Assertion("embedded_fonts_offline", b_font_ok, json.dumps(b_offline, ensure_ascii=False)[:400]),
-        Assertion("google_fonts_offline_fallback", a_font_fallback, json.dumps(a_offline, ensure_ascii=False)[:400]),
+        Assertion("embedded_fonts_offline", b_font_ok, json.dumps(b_offline, ensure_ascii=False)),
     ]
-    required = [a for a in assertions if a.name != "google_fonts_offline_fallback"]
-    if not all(a.ok for a in required):
+    status = "passed" if a_font_ok else "partial"
+    if not all(a.ok for a in assertions):
         status = "failed"
-    elif a_font_fallback:
-        status = "partial"
-    else:
-        status = "passed"
+    assertions.append(Assertion("google_fonts_offline", a_font_ok, json.dumps(a_offline, ensure_ascii=False)))
 
     observed = (
         f"方向键翻页全部成功={nav_ok}；离线本地图片完整={img_ok}；舞台比例接近 16:9={ratio_ok}；"
-        f"版本 A 离线 Google Fonts 失败或未实际用上 DM Sans={a_font_fallback}，"
-        f"A 实际字体 {a_offline.get('platform_fonts')}；"
-        f"版本 B 离线仍加载嵌入字体={b_font_ok}，B 实际字体 {b_offline.get('platform_fonts')}。{extract_note}"
+        f"版本 A 离线使用两种在线字体={a_font_ok}，实际字体 {a_offline['platform_fonts']}；"
+        f"版本 B 离线使用两种嵌入字体={b_font_ok}，实际字体 {b_offline['platform_fonts']}。{extract_note}"
     )
     return Outcome(
         status=status,
         input="自拟 5 页提纲“社区咖啡角 · 季度回顾”，配本地 SVG。任务：做成 5 页 HTML 演示，使用本地素材，支持方向键翻页。另做嵌入字体对照版。",
-        method="按上游 SKILL.md 与 html-template.md 生成单文件 HTML，完整内联运行时拉取的 viewport-base.css。用 Playwright 打开 file 页面，在离线上下文按方向键；用 fontconfig 屏蔽本地同名字体后检查实际字体。版本 A 使用模板默认的 Google Fonts 链接，版本 B 把 OFL 字体子集嵌入文件。",
+        method="按上游 SKILL.md 与 html-template.md 生成 HTML，内联 viewport-base.css。用 Playwright 离线打开页面并按方向键，分别在第 1 页的英文和第 2 页的数字上核对实际渲染的 DM Sans 和 Fraunces，排除本机字体。版本 A 使用 Google Fonts 链接，版本 B 嵌入 OFL 字体子集。",
         expected="共 5 页；方向键可前后翻页；离线时图片和字体完整。",
-        observed=observed[:2000],
+        observed=observed,
         limit="按模板默认写法使用在线字体时，断网后西文字体可能回退，因此即使翻页和本地图片通过也记为 partial。未测触屏、完整 PPT 转网页、PDF 导出和部署。extract-pptx.py 仅作附加观察。",
         assertions=assertions,
-        environment_extra=["playwright", "chrome"],
     )
 
 
@@ -244,37 +237,27 @@ def _browse(ctx: Context, deck_a: Path, deck_b: Path, fontconfig: Path) -> list[
     os.environ["FONTCONFIG_FILE"] = str(fontconfig)
     try:
         with sync_playwright() as p:
-            launch_kwargs = {"headless": True}
-            chrome = Path("/usr/bin/google-chrome")
-            if chrome.exists():
-                launch_kwargs["executable_path"] = str(chrome)
-            browser = p.chromium.launch(**launch_kwargs)
+            browser = ctx.launch_chromium(p)
             for label, deck in (("A", deck_a), ("B", deck_b)):
                 for mode in ("offline",) if ctx.offline else ("online", "offline"):
                     context = browser.new_context(viewport={"width": 1440, "height": 900}, offline=(mode == "offline"))
                     page = context.new_page()
                     failed = []
                     page.on("requestfailed", lambda req: failed.append(req.url))
-                    page.goto(deck.resolve().as_uri(), wait_until="domcontentloaded")
-                    page.wait_for_timeout(1200)
+                    page.goto(deck.resolve().as_uri(), wait_until="load")
+                    dm_used, dm_fonts = _rendered_font(page, ".slide.visible .kicker", "DMSans-Regular")
                     counters = [page.locator("#counter").inner_text()]
                     visible_ok = True
-                    for key in ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft"]:
+                    for step, key in enumerate(["ArrowRight"] * 5 + ["ArrowLeft"]):
                         page.keyboard.press(key)
-                        page.wait_for_timeout(250)
+                        if step == 0:
+                            fraunces_used, fraunces_fonts = _rendered_font(page, ".slide.visible .num", "Fraunces-Black")
                         counters.append(page.locator("#counter").inner_text())
                         vis = page.evaluate(
                             """() => [...document.querySelectorAll('.slide')].filter(s => getComputedStyle(s).visibility === 'visible').length"""
                         )
                         visible_ok = visible_ok and vis == 1
                     expected = ["1 / 5", "2 / 5", "3 / 5", "4 / 5", "5 / 5", "5 / 5", "4 / 5"]
-                    fonts = page.evaluate(
-                        """() => ({
-                          dm: document.fonts.check('400 40px "DM Sans"'),
-                          fraunces: document.fonts.check('900 100px Fraunces')
-                        })"""
-                    )
-                    platform_fonts = _platform_fonts(page, ".kicker")
                     img = page.evaluate(
                         """() => { const i = document.querySelector('img'); return {complete: i.complete, w: i.naturalWidth}; }"""
                     )
@@ -289,9 +272,9 @@ def _browse(ctx: Context, deck_a: Path, deck_b: Path, fontconfig: Path) -> list[
                             "nav_ok": counters == expected and visible_ok,
                             "img_ok": bool(img["complete"] and img["w"] > 0),
                             "ratio": float(stage),
-                            "dm_loaded": bool(fonts["dm"]),
-                            "fraunces_loaded": bool(fonts["fraunces"]),
-                            "platform_fonts": platform_fonts,
+                            "dm_used": dm_used,
+                            "fraunces_used": fraunces_used,
+                            "platform_fonts": {"kicker": dm_fonts, "num": fraunces_fonts},
                             "google_failed": any("fonts.googleapis.com" in u for u in failed),
                         }
                     )
@@ -306,22 +289,24 @@ def _browse(ctx: Context, deck_a: Path, deck_b: Path, fontconfig: Path) -> list[
     return results
 
 
-def _platform_fonts(page, selector: str) -> list[str]:
+def _rendered_font(page, selector: str, expected_face: str) -> tuple[bool, list[str]]:
+    page.locator(selector).first.wait_for(state="visible", timeout=5000)
+    page.evaluate("document.fonts.ready.then(() => true)")
+    cdp = page.context.new_cdp_session(page)
     try:
-        cdp = page.context.new_cdp_session(page)
         cdp.send("DOM.enable")
         cdp.send("CSS.enable")
         doc = cdp.send("DOM.getDocument")
         node = cdp.send("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": selector})
         info = cdp.send("CSS.getPlatformFontsForNode", {"nodeId": node["nodeId"]})
-        return [f"{item.get('familyName')} ({item.get('glyphCount')})" for item in info.get("fonts", [])]
-    except Exception as exc:  # noqa: BLE001
-        return [f"cdp-unavailable: {exc}"]
-
-
-def _uses_family(item: dict, family: str) -> bool:
-    blob = " ".join(item.get("platform_fonts") or []).lower()
-    return family.lower() in blob
+    finally:
+        cdp.detach()
+    fonts = [f for f in info["fonts"] if f["glyphCount"] > 0]
+    if not fonts:
+        raise RuntimeError(f"{selector} 未采集到渲染字形，无法验证 {expected_face}")
+    # Chromium may append "(Fontations)" to the family name on Linux.
+    used = all(f["isCustomFont"] and f["postScriptName"] == expected_face for f in fonts)
+    return used, [f"{f['postScriptName']} ({f['glyphCount']})" for f in fonts]
 
 
 def _extract_pptx(ctx: Context, skill: Path) -> str:

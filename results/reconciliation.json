@@ -5,14 +5,14 @@
   "file": "https://github.com/anthropics/knowledge-work-plugins/blob/cda82fc853026cda5cfac488ea6d931cf5c89859/finance/skills/reconciliation/SKILL.md",
   "value": {
     "kind": "exercise",
-    "status": "passed",
+    "status": "partial",
     "testedAt": "2026-12-25",
-    "environment": "Linux 6.12.120+ (Ubuntu 24.04.5 LTS)；x86_64；Python 3.12.3；Node v22.24.0；LibreOffice 24.2.7.2 420(Build:2)；pandoc 3.1.3；pdftotext version 24.02.0；Google Chrome 157.0.8103.50；openpyxl 3.1.5；pandas 2.2.3；python-pptx 1.0.2；python-docx 1.2.0；pdfplumber 0.11.7；pypdf 5.9.0；pdf2image 1.17.0；reportlab 4.4.3；Pillow 11.3.0；lxml 5.4.0；defusedxml 0.7.1；PyYAML 6.0.2；playwright 1.55.0",
-    "input": "脚本生成虚构总账 CSV（期末 348000.00）和明细账 CSV（期初余额未填）。任务：对照月末总账和明细账，列出差异，把缺少凭据的项目标为待查。",
-    "method": "按上游技能“GL to Subledger Reconciliation”步骤：确认截止月份、取期末余额、逐笔匹配、列出差异并追溯原记录、区分已确认事实与推测、按三类归类、做账龄并按示例阈值判断能否结账。",
-    "expected": "截止月份一致；每笔差异能追到原记录；事实与推测分列；缺少凭据的项目标为待查。",
-    "observed": "总账期末 348000.00，明细账期末 377500.00（期初假定为总账期初 300000.00），差额 29500.00。匹配 6 笔，差异 3 笔： D1 GL-1120 8000.00 待查；D2 AR-507 15000.00 时间性差异（推测）；D3 AR-508 6500.00 待查。差异合计 29500.00。缺凭据项已标待查。因存在未解释差异，结论为不能结账。",
-    "limit": "这是把技能步骤写成可重复脚本的指令演练，不是上游脚本。明细账期初是假定值。只测总账对明细账，未测银行对账和内部往来。分类含推测，需财务人员复核。"
+    "environment": "Linux 7.2.12-orbstack-00394-gbecdd6130068 (Ubuntu 24.04.5 LTS)；aarch64；Python 3.12.3；LibreOffice 24.2.7.2 420(Build:2)；pandoc 3.1.3；pdftotext version 24.02.0；openpyxl 3.1.5；pandas 2.2.3；python-pptx 1.0.2；python-docx 1.2.0；pdfplumber 0.11.7；pypdf 5.9.0；pdf2image 1.17.0；reportlab 4.4.3；Pillow 11.3.0；lxml 5.4.0；defusedxml 0.7.1；PyYAML 6.0.2；playwright 1.55.0",
+    "input": "生成虚构总账和明细账 CSV，明细账未填期初余额。核对月末账目并列出差异，把缺少凭据的项目标为待查。",
+    "method": "核对两表截止日，按日期和金额逐笔匹配。列出差异、原记录、事实、推测和账龄，按技能示例阈值判断是否需主管复核及能否结账。",
+    "expected": "两表均截止 2026-11-30。三笔差异可追溯，合计 29500，事实与推测分列，AR-508 缺凭据标为待查。存在未解释差额，不能结账。",
+    "observed": "总账截止 2026-11-30，期末 348000.00。明细账截止 2026-11-30，期末 377500.00（期初假定为总账期初 300000.00）。差额 29500.00。匹配 6 笔，差异 3 笔。D1 GL-1120 8000.00 待查，D2 AR-507 15000.00 时间性差异（推测），D3 AR-508 6500.00 待查。差异合计 29500.00。存在未解释差额，按技能示例阈值不能结账。",
+    "limit": "本次为指令演练。明细账期初余额依赖假定，差异归类含推测，需复核，最高评为 partial。只测总账对明细账。"
   },
   "meta": {
     "repo": "anthropics/knowledge-work-plugins",
@@ -25,23 +25,36 @@
         "ok": true
       },
       {
-        "name": "cutoff_same_month",
+        "name": "skill_close_rule",
         "ok": true
+      },
+      {
+        "name": "skill_review_rule",
+        "ok": true
+      },
+      {
+        "name": "same_cutoff",
+        "ok": true,
+        "detail": "GL=2026-11-30, AR=2026-11-30"
       },
       {
         "name": "matched_6",
         "ok": true,
-        "detail": "[('GL-1101', 'AR-501', 50000.0), ('GL-1108', 'AR-502', -30000.0), ('GL-1115', 'AR-503', 42000.0), ('GL-1126', 'AR-504', -20000.0), ('GL-1133', 'AR-505', 26000.0), ('GL-1140', 'AR-506', -12000.0)]"
+        "detail": "[('GL-1101', 'AR-501'), ('GL-1108', 'AR-502'), ('GL-1115', 'AR-503'), ('GL-1126', 'AR-504'), ('GL-1133', 'AR-505'), ('GL-1140', 'AR-506')]"
       },
       {
         "name": "diff_29500",
         "ok": true,
-        "detail": "29500.0"
+        "detail": "29500.00"
       },
       {
         "name": "items_sum",
         "ok": true,
-        "detail": "29500.0"
+        "detail": "29500.00"
+      },
+      {
+        "name": "difference_refs",
+        "ok": true
       },
       {
         "name": "missing_evidence_flagged",
@@ -56,27 +69,23 @@
         "ok": true
       },
       {
-        "name": "assumption_noted",
+        "name": "supervisor_review",
         "ok": true
       },
       {
-        "name": "three_items",
-        "ok": true,
-        "detail": "3"
+        "name": "assumption_noted",
+        "ok": true
       }
     ],
     "versions": {
-      "os": "Linux 6.12.120+ (Ubuntu 24.04.5 LTS)",
-      "arch": "x86_64",
+      "os": "Linux 7.2.12-orbstack-00394-gbecdd6130068 (Ubuntu 24.04.5 LTS)",
+      "arch": "aarch64",
       "python": "3.12.3",
-      "node": "v22.24.0",
-      "npm": "10.9.9",
       "libreoffice": "LibreOffice 24.2.7.2 420(Build:2)",
       "pandoc": "pandoc 3.1.3",
       "pdftotext": "pdftotext version 24.02.0",
       "pdftoppm": "pdftoppm version 24.02.0",
       "zip": "Copyright (c) 1990-2008 Info-ZIP - Type 'zip \"-L\"' for software license.",
-      "chrome": "Google Chrome 157.0.8103.50",
       "git": "git version 2.43.0",
       "openpyxl": "3.1.5",
       "pandas": "2.2.3",

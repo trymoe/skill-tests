@@ -7,7 +7,6 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from .catalog import SkillTest
 from .envinfo import collect, summarize, today
@@ -50,6 +49,11 @@ class Context:
     def python(self) -> str:
         return sys.executable
 
+    def launch_chromium(self, playwright):
+        browser = playwright.chromium.launch(headless=True, executable_path=shutil.which("google-chrome"))
+        self.versions["chromium"] = browser.version
+        return browser
+
     def run(
         self,
         cmd: list[str],
@@ -60,6 +64,8 @@ class Context:
         env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         merged = os.environ.copy()
+        # Imported upstream modules must not leave bytecode in the pinned checkout.
+        merged["PYTHONDONTWRITEBYTECODE"] = "1"
         if env:
             merged.update(env)
         proc = subprocess.run(

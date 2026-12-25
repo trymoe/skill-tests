@@ -13,6 +13,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install system packages
         run: |
@@ -34,14 +36,19 @@ jobs:
           python3 -m venv .venv
           .venv/bin/pip install --upgrade pip
           .venv/bin/pip install -r environments/python/requirements.lock
-          .venv/bin/python -m playwright install --with-deps chromium
+          .venv/bin/python -m playwright install --with-deps --only-shell chromium
+
+      - name: Run regression tests
+        run: PYTHONPATH=runner .venv/bin/python -m unittest discover -s regression
 
       - name: Fetch pinned upstream skills
+        id: fetch
         run: |
           export PYTHONPATH="$PWD/runner"
           .venv/bin/python -m skill_tests fetch
 
       - name: Run all tests offline
+        if: ${{ !cancelled() && (steps.fetch.outcome == 'success' || steps.fetch.outcome == 'failure') }}
         run: |
           export PYTHONPATH="$PWD/runner"
           export SKILL_TESTS_OFFLINE=1

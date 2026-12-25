@@ -79,7 +79,7 @@ def summarize(versions: dict[str, str], extra: list[str] | None = None) -> str:
         versions.get("libreoffice", ""),
         versions.get("pandoc", ""),
         versions.get("pdftotext", ""),
-        versions.get("chrome", ""),
+        f"Chromium {versions['chromium']}" if "chromium" in versions else "",
     ]
     for key in [
         "openpyxl",
@@ -100,8 +100,7 @@ def summarize(versions: dict[str, str], extra: list[str] | None = None) -> str:
             parts.append(f"{key} {versions[key]}")
     if extra:
         parts.extend(extra)
-    text = "；".join(p for p in parts if p)
-    return text[:500]
+    return "；".join(p for p in parts if p)
 
 
 def _os_pretty() -> str:

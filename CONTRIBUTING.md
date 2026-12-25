@@ -17,7 +17,7 @@
 ./scripts/run.sh run <skill-id> --offline
 ```
 
-6. 确认 `results/<skill-id>.json` 通过 `validate-results`。
+6. 运行 `./scripts/run.sh validate-results results/*.json` 检查单项与目录汇总。为关键断言添加失败反例，并用 `PYTHONPATH=runner .venv/bin/python -m unittest discover -s regression` 运行回归测试。
 7. 不要提交上游源码、密钥、真实业务数据和大体积产物。
 
 ## 更新已有测试

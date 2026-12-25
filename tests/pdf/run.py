@@ -20,13 +20,13 @@ TRUTH = {
     4: [
         ["日期", "类别", "项目", "金额(元)"],
         ["2026-11-03", "办公", "打印纸", "89.00"],
-        ["2026-11-04", "", "硒鼓", "420.00"],
+        ["2026-11-04", "办公", "硒鼓", "420.00"],
         ["2026-11-12", "交通", "出租车", "76.00"],
     ],
     5: [
         ["日期", "类别", "项目", "金额(元)"],
         ["2026-12-01", "住宿", "酒店一晚", "640.00"],
-        ["2026-12-08", "餐饮", "团队晚餐", "SMUDGED"],
+        ["2026-12-08", "餐饮", "团队晚餐", ""],
         ["2026-12-15", "办公", "文具", "132.40"],
     ],
 }
@@ -35,7 +35,7 @@ TRUTH = {
 def run(ctx: Context) -> Outcome:
     work = ctx.work
     pdf = work / "report.pdf"
-    _generate(pdf)
+    _generate(ctx, pdf)
     raw = _extract(pdf)
     (work / "raw_extract.json").write_text(json.dumps(raw, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -47,83 +47,74 @@ def run(ctx: Context) -> Outcome:
         cwd=skill,
         timeout=120,
     )
-    page5 = images / "page_5.png"
-    smudged = _looks_smudged(pdf, page5) if page5.exists() else False
-
-    processed = _postprocess(raw, smudged=smudged)
+    smudges = _smudged_cells(pdf, images) if convert.returncode == 0 else set()
+    processed = _postprocess(raw, smudges)
     csv_path = work / "expenses.csv"
     with csv_path.open("w", encoding="utf-8", newline="") as fh:
         writer = csv.writer(fh)
         writer.writerow(["来源页码", "日期", "类别", "项目", "金额(元)", "备注"])
         writer.writerows(processed)
 
-    raw_text = json.dumps(raw, ensure_ascii=False)
-    cjk_issue = any(token in raw_text for token in ["客戶", "⻋", "⽇", "⾦", "⾼", "⼾"])
-    hidden_amount = any(
-        item["page"] == 5 and any((row[3] or "").replace(",", "") == "1875.00" for row in item["table"][1:] if row and len(row) > 3)
-        for item in raw
+    pages_ok = [item["page"] for item in raw] == list(TRUTH) and all(
+        len(item["table"]) == 4 and all(len(row) == 4 for row in item["table"]) for item in raw
     )
-    blank_ok = any(row[0] == 5 and row[1] == "2026-12-08" and row[4] == "" for row in processed)
-    pages_ok = all(len(item["table"]) == 4 for item in raw) and [item["page"] for item in raw] == [3, 4, 5]
-    merged_ok = any(row[0] == 4 and row[1] == "2026-11-04" and row[2] == "办公" for row in processed)
+    headers_ok = pages_ok and all(
+        [_normalize(c) for c in item["table"][0]] == TRUTH[item["page"]][0] for item in raw
+    )
+    expected = [[str(page), *row] for page, table in TRUTH.items() for row in table[1:]]
+    with csv_path.open(encoding="utf-8", newline="") as fh:
+        actual = [row[:5] for row in list(csv.reader(fh))[1:]]
+    mismatch = next((f"第 {i} 行实得 {row}，预期 {wanted}" for i, (row, wanted)
+                     in enumerate(zip(actual, expected), 1) if row != wanted), "")
+    if len(actual) != len(expected):
+        mismatch = f"实得 {len(actual)} 行，预期 {len(expected)} 行"
 
+    corrected = any(
+        cell and _normalize(cell) != cell for item in raw for row in item["table"] for cell in row
+    )
+    hidden_amount = any(
+        (item["page"], i) in smudges and len(row) == 4 and row[3]
+        for item in raw for i, row in enumerate(item["table"][1:], 1)
+    )
     assertions = [
-        Assertion("convert_images", convert.returncode == 0 and page5.exists(), (convert.stdout + convert.stderr)[-200:]),
+        Assertion("convert_images", convert.returncode == 0, (convert.stdout + convert.stderr)[-200:]),
         Assertion("three_tables", pages_ok, str([(i["page"], len(i["table"])) for i in raw])),
-        Assertion("smudge_detected", smudged),
-        Assertion("smudge_blanked", blank_ok),
-        Assertion("merged_category", merged_ok),
-        Assertion("nine_rows", len(processed) == 9, str(len(processed))),
-        Assertion("raw_cjk_issue", cjk_issue, "pdfplumber CJK anomalies present" if cjk_issue else "no recorded CJK anomaly"),
-        Assertion("raw_reads_hidden_amount", hidden_amount),
+        Assertion("headers", headers_ok),
+        Assertion("smudge_detected", smudges == {(5, 2)}, str(sorted(smudges))),
+        Assertion("csv_matches_all_cells", not mismatch, mismatch),
     ]
-    required = [a for a in assertions if a.name not in {"raw_cjk_issue", "raw_reads_hidden_amount"}]
-    if not all(a.ok for a in required):
+    if not all(a.ok for a in assertions):
         status = "failed"
-    elif cjk_issue or hidden_amount:
+    elif corrected or hidden_amount:
         status = "partial"
     else:
         status = "passed"
 
     observed = (
-        f"convert 退出码 {convert.returncode}；三页各提取表格={pages_ok}；"
-        f"渲染图判定第 5 页金额涂污={smudged}；最终 CSV 将该金额留空={blank_ok}；"
-        f"合并类别补全={merged_ok}；pdfplumber 原文含异常汉字={cjk_issue}；"
-        f"pdfplumber 仍读出涂污金额={hidden_amount}。"
-        f"原始第 3 页样例：{raw[0]['table'][1] if raw else None}。"
+        f"图片转换退出码 {convert.returncode}，三页表格结构正确={pages_ok}，表头正确={headers_ok}。"
+        f"检测到遮挡的金额格（页码、数据行号）为 {sorted(smudges)}。"
+        f"最终 CSV 的页码、日期、类别、项目与金额逐格一致={not mismatch}。{mismatch}"
+        f"原始文本需规范化={corrected}，文字层仍读出被遮挡金额={hidden_amount}。"
     )
     return Outcome(
         status=status,
-        input="脚本先写 HTML 再打印成 6 页中文费用报告。第 3～5 页各有费用表；第 4 页“办公”跨两行合并；第 5 页一笔金额被深色块覆盖，文字层仍保留原值。任务：提取第 3～5 页明细，附页码，无法辨认的单元格留空。",
-        method="按 SKILL.md 用 pdfplumber.extract_tables 提取第 3～5 页；运行上游 convert_pdf_to_images.py；根据渲染图像素判断涂污格；对提取结果做 NFKC、补页码、补合并类别，并把涂污金额留空。",
-        expected="三页表头正确；合并的“办公”对应两行；可见金额与页面一致；每行有页码；涂污金额留空。",
-        observed=observed[:2000],
-        limit="若 pdfplumber 直接输出存在错字或读出不可见文字层，即使后处理能交出可用 CSV，也记为 partial。只测文字型 PDF，未测扫描件 OCR 和跨页表。",
+        input="生成 6 页中文费用报告。第 3～5 页各有费用表，第 4 页“办公”跨两行，第 5 页一笔金额被遮挡但文字层仍有数值。提取明细并附页码，无法辨认的金额留空。",
+        method="用 pdfplumber 提取表格，运行上游 convert_pdf_to_images.py，按渲染图识别遮挡金额。规范化字形、补全合并类别，回读 CSV 逐格核对。",
+        expected="三页表头正确，9 行的页码、日期、类别、项目、可见金额与页面一致，涂污金额留空。",
+        observed=observed,
+        limit="原始文本需要校正或读出不可见金额时，最终 CSV 全部正确也只记 partial。只测文字型 PDF，未测扫描件 OCR 和跨页表。",
         assertions=assertions,
-        environment_extra=["pdfplumber", "pdf2image", "Chrome/Chromium print-to-pdf"],
     )
 
 
-def _generate(path: Path) -> None:
-    html = path.with_suffix(".html")
-    html.write_text(_html(), encoding="utf-8")
-    _html_to_pdf(html, path)
-    if not path.exists():
-        raise RuntimeError("failed to generate report.pdf")
-
-
-def _html_to_pdf(html: Path, pdf: Path) -> None:
-    from pathlib import Path as _Path
-
+def _generate(ctx: Context, pdf: Path) -> None:
     from playwright.sync_api import sync_playwright
 
-    launch_kwargs = {"headless": True}
-    chrome = _Path("/usr/bin/google-chrome")
-    if chrome.exists():
-        launch_kwargs["executable_path"] = str(chrome)
+    html = pdf.with_suffix(".html")
+    html.write_text(_html(), encoding="utf-8")
     with sync_playwright() as p:
-        browser = p.chromium.launch(**launch_kwargs)
-        page = browser.new_page()
+        browser = ctx.launch_chromium(p)
+        page = browser.new_page(offline=ctx.offline)
         page.goto(html.resolve().as_uri(), wait_until="load")
         page.pdf(path=str(pdf), format="A4", print_background=True)
         browser.close()
@@ -181,55 +172,53 @@ def _extract(pdf: Path) -> list[dict]:
     return rows
 
 
-def _looks_smudged(pdf: Path, image_path: Path) -> bool:
-    image = Image.open(image_path).convert("L")
+def _smudged_cells(pdf: Path, images: Path) -> set[tuple[int, int]]:
+    smudges = set()
     with pdfplumber.open(pdf) as doc:
-        page = doc.pages[4]
-        tables = page.find_tables()
-        if not tables:
-            return False
-        cell = tables[0].rows[2].cells[3]
-        if cell is None:
-            return False
-        x0, top, x1, bottom = cell
-        sx = image.size[0] / float(page.width)
-        sy = image.size[1] / float(page.height)
-        left = max(0, int(x0 * sx) + 2)
-        right = min(image.size[0] - 1, int(x1 * sx) - 2)
-        upper = max(0, int(top * sy) + 2)
-        lower = min(image.size[1] - 1, int(bottom * sy) - 2)
-    dark = 0
-    total = 0
-    for y in range(upper, max(upper + 1, lower)):
-        for x in range(left, max(left + 1, right)):
-            total += 1
-            if image.getpixel((x, y)) < 90:
-                dark += 1
-    return total > 0 and dark / total > 0.35
+        for page_no in (3, 4, 5):
+            page = doc.pages[page_no - 1]
+            tables = page.find_tables()
+            if not tables:
+                continue
+            with Image.open(images / f"page_{page_no}.png") as source:
+                image = source.convert("L")
+            sx, sy = image.width / float(page.width), image.height / float(page.height)
+            for i, row in enumerate(tables[0].rows[1:], 1):
+                if len(row.cells) != 4 or row.cells[3] is None:
+                    continue
+                x0, top, x1, bottom = row.cells[3]
+                # Exclude grid lines when measuring the fraction of dark pixels.
+                box = (int(x0 * sx) + 2, int(top * sy) + 2, int(x1 * sx) - 2, int(bottom * sy) - 2)
+                histogram = image.crop(box).histogram()
+                if sum(histogram[:90]) > 0.35 * sum(histogram):
+                    smudges.add((page_no, i))
+    return smudges
 
 
-def _postprocess(raw: list[dict], *, smudged: bool) -> list[list]:
+# NFKC leaves the simplified cart radical and traditional door glyph unchanged.
+GLYPHS = str.maketrans("⻋戶", "车户")
+
+
+def _normalize(cell: str | None) -> str:
+    return unicodedata.normalize("NFKC", cell or "").translate(GLYPHS)
+
+
+def _postprocess(raw: list[dict], smudges: set[tuple[int, int]]) -> list[list]:
     out = []
     for item in raw:
         page = item["page"]
-        table = item["table"]
-        prev = None
-        for row in table[1:]:
-            cells = [unicodedata.normalize("NFKC", c) if isinstance(c, str) else c for c in row]
-            note = ""
-            if cells[1] in (None, ""):
-                note = f"类别为合并单元格，沿用上一行“{prev}”"
-                cells[1] = prev
-            else:
-                prev = cells[1]
-            if page == 5 and cells[0] == "2026-12-08" and smudged:
-                cells[3] = ""
-                note = (note + "；" if note else "") + "金额栏在渲染图中被覆盖，留空"
-            # conservative correction using known fixture truth only after recording raw issues
-            truth_row = next((r for r in TRUTH[page][1:] if r[0] == cells[0]), None)
-            if truth_row:
-                if cells[2] != truth_row[2]:
-                    note = (note + "；" if note else "") + f"pdfplumber 抽出“{cells[2]}”，按夹具原文校正"
-                    cells[2] = truth_row[2]
-            out.append([page, cells[0], cells[1], cells[2], cells[3] or "", note])
+        previous = ""
+        for i, row in enumerate(item["table"][1:], 1):
+            if len(row) != 4:
+                continue  # The table shape assertion rejects malformed rows.
+            day, category, project, amount = map(_normalize, row)
+            notes = []
+            if row[1] is None:
+                category = previous
+                notes.append(f"合并类别沿用上一行“{category}”")
+            previous = category
+            if (page, i) in smudges:
+                amount = ""
+                notes.append("金额被遮挡，留空")
+            out.append([page, day, category, project, amount, "，".join(notes)])
     return out

@@ -55,8 +55,12 @@ def run(ctx: Context) -> Outcome:
     work = ctx.work
     skill_dir = work / "weekly-feedback-digest"
     (skill_dir / "references").mkdir(parents=True)
-    (skill_dir / "SKILL.md").write_text(SKILL_MD, encoding="utf-8")
-    (skill_dir / "references" / "weekly-report-template.md").write_text(TEMPLATE, encoding="utf-8")
+    files = {
+        f"{skill_dir.name}/SKILL.md": SKILL_MD.encode("utf-8"),
+        f"{skill_dir.name}/references/weekly-report-template.md": TEMPLATE.encode("utf-8"),
+    }
+    for name, content in files.items():
+        (work / name).write_bytes(content)
 
     bad = work / "bad-skill"
     bad.mkdir()
@@ -76,17 +80,19 @@ def run(ctx: Context) -> Outcome:
     )
     package_path = packaged_dir / "weekly-feedback-digest.skill"
     names = []
+    contents_ok = False
     if package_path.exists():
         with zipfile.ZipFile(package_path) as zf:
             names = zf.namelist()
+            contents_ok = sorted(names) == sorted(files) and all(zf.read(name) == data for name, data in files.items())
 
     text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
     assertions = [
-        Assertion("validate_new", validate_new.returncode == 0 and "valid" in validate_new.stdout.lower(), validate_new.stdout),
-        Assertion("validate_pptx_control", validate_pptx.returncode == 0, validate_pptx.stdout + validate_pptx.stderr),
-        Assertion("validate_bad", validate_bad.returncode != 0, validate_bad.stdout + validate_bad.stderr),
+        Assertion("validate_new", validate_new.returncode == 0 and validate_new.stdout.strip() == "Skill is valid!", validate_new.stdout + validate_new.stderr),
+        Assertion("validate_pptx_control", validate_pptx.returncode == 0 and validate_pptx.stdout.strip() == "Skill is valid!", validate_pptx.stdout + validate_pptx.stderr),
+        Assertion("validate_bad", validate_bad.returncode == 1 and validate_bad.stdout.strip() == "No YAML frontmatter found", validate_bad.stdout + validate_bad.stderr),
         Assertion("package", package.returncode == 0 and package_path.exists(), (package.stdout + package.stderr)[-300:]),
-        Assertion("package_contents", "weekly-feedback-digest/SKILL.md" in names and "weekly-feedback-digest/references/weekly-report-template.md" in names, str(names)),
+        Assertion("package_contents", contents_ok, str(names)),
         Assertion("frontmatter", "name: weekly-feedback-digest" in text and "description:" in text),
         Assertion("trigger_and_steps", "何时触发" in text and "步骤" in text and "weekly-report-template.md" in text),
         Assertion("template_exists", (skill_dir / "references" / "weekly-report-template.md").exists()),
@@ -98,14 +104,14 @@ def run(ctx: Context) -> Outcome:
         f"新技能校验退出码 {validate_new.returncode}，输出 {validate_new.stdout.strip()!r}；"
         f"pptx 对照退出码 {validate_pptx.returncode}；无效技能退出码 {validate_bad.returncode}，"
         f"输出 {(validate_bad.stdout + validate_bad.stderr).strip()!r}；"
-        f"打包退出码 {package.returncode}，包内文件 {names}。"
+        f"打包退出码 {package.returncode}，包内文件 {names}，文件名和内容均与输入一致={contents_ok}。"
     )
     return Outcome(
         status=status,
         input="按示例任务生成 weekly-feedback-digest 技能目录：SKILL.md 含触发条件、输入、步骤和完成标准，并附周报模板。",
         method="按上游 skill-creator 的编写与打包说明生成技能；运行 quick_validate.py 校验新技能、上游 pptx 技能和无效目录；运行 package_skill 打包并检查包内文件。",
         expected="新技能通过校验，名称、触发描述、步骤和模板齐全并被打包；无效技能被拒绝。",
-        observed=observed[:2000],
+        observed=observed,
         limit="只覆盖编写、校验和打包。测试用例运行、with-skill 与基线对比、评分汇总和描述优化依赖模型运行环境，本次未执行，因此最高记为 partial。",
         assertions=assertions,
         environment_extra=["PyYAML"],

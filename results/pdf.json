@@ -7,12 +7,12 @@
     "kind": "script",
     "status": "partial",
     "testedAt": "2026-12-25",
-    "environment": "Linux 6.12.120+ (Ubuntu 24.04.5 LTS)；x86_64；Python 3.12.3；Node v22.24.0；LibreOffice 24.2.7.2 420(Build:2)；pandoc 3.1.3；pdftotext version 24.02.0；Google Chrome 157.0.8103.50；openpyxl 3.1.5；pandas 2.2.3；python-pptx 1.0.2；python-docx 1.2.0；pdfplumber 0.11.7；pypdf 5.9.0；pdf2image 1.17.0；reportlab 4.4.3；Pillow 11.3.0；lxml 5.4.0；defusedxml 0.7.1；PyYAML 6.0.2；playwright 1.55.0；pdfplumber；pdf2image；Chrome/Chromium print-to-pdf",
-    "input": "脚本先写 HTML 再打印成 6 页中文费用报告。第 3～5 页各有费用表；第 4 页“办公”跨两行合并；第 5 页一笔金额被深色块覆盖，文字层仍保留原值。任务：提取第 3～5 页明细，附页码，无法辨认的单元格留空。",
-    "method": "按 SKILL.md 用 pdfplumber.extract_tables 提取第 3～5 页；运行上游 convert_pdf_to_images.py；根据渲染图像素判断涂污格；对提取结果做 NFKC、补页码、补合并类别，并把涂污金额留空。",
-    "expected": "三页表头正确；合并的“办公”对应两行；可见金额与页面一致；每行有页码；涂污金额留空。",
-    "observed": "convert 退出码 0；三页各提取表格=True；渲染图判定第 5 页金额涂污=True；最终 CSV 将该金额留空=True；合并类别补全=True；pdfplumber 原文含异常汉字=True；pdfplumber 仍读出涂污金额=True。原始第 3 页样例：['2026-10-02', '交通', '⾼铁票', '553.00']。",
-    "limit": "若 pdfplumber 直接输出存在错字或读出不可见文字层，即使后处理能交出可用 CSV，也记为 partial。只测文字型 PDF，未测扫描件 OCR 和跨页表。"
+    "environment": "Linux 7.2.12-orbstack-00394-gbecdd6130068 (Ubuntu 24.04.5 LTS)；aarch64；Python 3.12.3；LibreOffice 24.2.7.2 420(Build:2)；pandoc 3.1.3；pdftotext version 24.02.0；Chromium 140.0.7339.16；openpyxl 3.1.5；pandas 2.2.3；python-pptx 1.0.2；python-docx 1.2.0；pdfplumber 0.11.7；pypdf 5.9.0；pdf2image 1.17.0；reportlab 4.4.3；Pillow 11.3.0；lxml 5.4.0；defusedxml 0.7.1；PyYAML 6.0.2；playwright 1.55.0",
+    "input": "生成 6 页中文费用报告。第 3～5 页各有费用表，第 4 页“办公”跨两行，第 5 页一笔金额被遮挡但文字层仍有数值。提取明细并附页码，无法辨认的金额留空。",
+    "method": "用 pdfplumber 提取表格，运行上游 convert_pdf_to_images.py，按渲染图识别遮挡金额。规范化字形、补全合并类别，回读 CSV 逐格核对。",
+    "expected": "三页表头正确，9 行的页码、日期、类别、项目、可见金额与页面一致，涂污金额留空。",
+    "observed": "图片转换退出码 0，三页表格结构正确=True，表头正确=True。检测到遮挡的金额格（页码、数据行号）为 [(5, 2)]。最终 CSV 的页码、日期、类别、项目与金额逐格一致=True。原始文本需规范化=True，文字层仍读出被遮挡金额=True。",
+    "limit": "原始文本需要校正或读出不可见金额时，最终 CSV 全部正确也只记 partial。只测文字型 PDF，未测扫描件 OCR 和跨页表。"
   },
   "meta": {
     "repo": "anthropics/skills",
@@ -23,7 +23,7 @@
       {
         "name": "convert_images",
         "ok": true,
-        "detail": ": (707, 999))\nSaved page 5 as /workspace/.work/pdf/pages_img/page_5.png (size: (707, 999))\nSaved page 6 as /workspace/.work/pdf/pages_img/page_6.png (size: (707, 999))\nConverted 6 pages to PNG images\n"
+        "detail": ")\nSaved page 5 as /opt/skill-tests/.work/pdf/pages_img/page_5.png (size: (707, 999))\nSaved page 6 as /opt/skill-tests/.work/pdf/pages_img/page_6.png (size: (707, 999))\nConverted 6 pages to PNG images\n"
       },
       {
         "name": "three_tables",
@@ -31,44 +31,28 @@
         "detail": "[(3, 4), (4, 4), (5, 4)]"
       },
       {
+        "name": "headers",
+        "ok": true
+      },
+      {
         "name": "smudge_detected",
-        "ok": true
-      },
-      {
-        "name": "smudge_blanked",
-        "ok": true
-      },
-      {
-        "name": "merged_category",
-        "ok": true
-      },
-      {
-        "name": "nine_rows",
         "ok": true,
-        "detail": "9"
+        "detail": "[(5, 2)]"
       },
       {
-        "name": "raw_cjk_issue",
-        "ok": true,
-        "detail": "pdfplumber CJK anomalies present"
-      },
-      {
-        "name": "raw_reads_hidden_amount",
+        "name": "csv_matches_all_cells",
         "ok": true
       }
     ],
     "versions": {
-      "os": "Linux 6.12.120+ (Ubuntu 24.04.5 LTS)",
-      "arch": "x86_64",
+      "os": "Linux 7.2.12-orbstack-00394-gbecdd6130068 (Ubuntu 24.04.5 LTS)",
+      "arch": "aarch64",
       "python": "3.12.3",
-      "node": "v22.24.0",
-      "npm": "10.9.9",
       "libreoffice": "LibreOffice 24.2.7.2 420(Build:2)",
       "pandoc": "pandoc 3.1.3",
       "pdftotext": "pdftotext version 24.02.0",
       "pdftoppm": "pdftoppm version 24.02.0",
       "zip": "Copyright (c) 1990-2008 Info-ZIP - Type 'zip \"-L\"' for software license.",
-      "chrome": "Google Chrome 157.0.8103.50",
       "git": "git version 2.43.0",
       "openpyxl": "3.1.5",
       "pandas": "2.2.3",
@@ -82,7 +66,8 @@
       "pdf2image": "1.17.0",
       "reportlab": "4.4.3",
       "PyYAML": "6.0.2",
-      "playwright": "1.55.0"
+      "playwright": "1.55.0",
+      "chromium": "140.0.7339.16"
     }
   }
 }

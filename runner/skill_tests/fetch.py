@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from .catalog import SkillTest
@@ -20,42 +21,45 @@ def skill_root(test: SkillTest) -> Path:
     return root if not rel else root / rel
 
 
+def _verified(dest: Path, test: SkillTest) -> bool:
+    if not (dest / ".git").is_dir() or not (dest / test.skill_path).is_file():
+        return False
+    # Do not refresh the index: offline runs may mount the checkout read-only.
+    git = ["git", "--no-optional-locks", "-c", f"safe.directory={dest}"]
+    head = subprocess.run([*git, "rev-parse", "HEAD"], cwd=dest, capture_output=True, text=True)
+    if head.returncode or head.stdout.strip() != test.commit:
+        return False
+    status = subprocess.run(
+        [*git, "status", "--porcelain", "--untracked-files=all", "--ignored"],
+        cwd=dest, capture_output=True,
+    )
+    return status.returncode == 0 and not status.stdout
+
+
 def ensure_fetched(test: SkillTest, *, offline: bool) -> Path:
     dest = cache_dir(test)
-    marker = dest / ".skill-tests-commit"
-    skill_md = dest / test.skill_path
-    if marker.exists() and skill_md.exists() and marker.read_text(encoding="utf-8").strip() == test.commit:
+    if _verified(dest, test):
         return dest
     if offline:
         raise RuntimeError(
-            f"{test.id}: 离线模式需要已缓存的上游 {test.repo}@{test.commit}，请先运行 fetch"
+            f"{test.id}: 上游缓存缺失或校验失败 {test.repo}@{test.commit}，请重新运行 fetch"
         )
-    if dest.exists():
-        shutil.rmtree(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.parent / f".tmp-{test.commit}"
-    if tmp.exists():
-        shutil.rmtree(tmp)
-    tmp.mkdir(parents=True)
     url = f"https://github.com/{test.repo}.git"
     env = os.environ.copy()
     env["GIT_TERMINAL_PROMPT"] = "0"
-    _run(["git", "init"], cwd=tmp, env=env)
-    _run(["git", "remote", "add", "origin", url], cwd=tmp, env=env)
-    _run(["git", "fetch", "--depth", "1", "origin", test.commit], cwd=tmp, env=env)
-    _run(["git", "checkout", "--detach", "FETCH_HEAD"], cwd=tmp, env=env)
-    head = _run(["git", "rev-parse", "HEAD"], cwd=tmp, env=env).stdout.strip()
-    if head != test.commit:
-        shutil.rmtree(tmp)
-        raise RuntimeError(f"{test.id}: checked out {head}, expected {test.commit}")
-    if not (tmp / test.skill_path).is_file():
-        shutil.rmtree(tmp)
-        raise RuntimeError(f"{test.id}: {test.skill_path} missing at {test.commit}")
-    tmp.rename(dest)
-    marker.write_text(test.commit + "\n", encoding="utf-8")
-    git_dir = dest / ".git"
-    if git_dir.exists():
-        shutil.rmtree(git_dir)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as staging:
+        tmp = Path(staging) / "checkout"
+        tmp.mkdir()
+        _run(["git", "init"], cwd=tmp, env=env)
+        _run(["git", "remote", "add", "origin", url], cwd=tmp, env=env)
+        _run(["git", "fetch", "--depth", "1", "origin", test.commit], cwd=tmp, env=env)
+        _run(["git", "checkout", "--detach", "FETCH_HEAD"], cwd=tmp, env=env)
+        if not _verified(tmp, test):
+            raise RuntimeError(f"{test.id}: 无法验证 {test.skill_path} @ {test.commit}")
+        if dest.exists():
+            shutil.rmtree(dest)
+        tmp.rename(dest)
     return dest
 
 

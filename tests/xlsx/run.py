@@ -42,13 +42,7 @@ def run(ctx: Context) -> Outcome:
 
     merged = work / "merged.xlsx"
     _merge(work, merged)
-    skill = ctx.skill_checkout
-    recalc = ctx.run(
-        [ctx.python(), str(skill / "scripts" / "recalc.py"), str(merged), "90"],
-        cwd=skill / "scripts",
-        timeout=180,
-    )
-    recalc_json = _parse_json(recalc.stdout)
+    recalc = _recalculate(ctx, merged)
     summary = _read_summary(merged)
     unique_rows = load_workbook(merged, data_only=True)["合并去重"].max_row - 1
     dup_rows = load_workbook(merged, data_only=True)["重复订单"].max_row - 1
@@ -62,11 +56,7 @@ def run(ctx: Context) -> Outcome:
         if row[0].value == "A001":
             row[3].value = 1300.0
     wb.save(modified)
-    recalc2 = ctx.run(
-        [ctx.python(), str(skill / "scripts" / "recalc.py"), str(modified), "90"],
-        cwd=skill / "scripts",
-        timeout=180,
-    )
+    recalc2 = _recalculate(ctx, modified)
     summary2 = _read_summary(modified)
     formula_kept = str(load_workbook(modified)["按月汇总"]["C2"].value).startswith("=")
 
@@ -81,19 +71,19 @@ def run(ctx: Context) -> Outcome:
     expected_second["合计"] = (10, 11645.5)
 
     assertions = [
-        Assertion("recalc_success", recalc.returncode == 0 and recalc_json.get("status") == "success", recalc.stdout[-300:]),
+        Assertion("recalc_success", recalc.get("total_formulas") == 8, json.dumps(recalc, ensure_ascii=False)),
         Assertion("unique_10", unique_rows == 10, str(unique_rows)),
         Assertion("dup_3", dup_rows == 3, str(dup_rows)),
         Assertion("summary_match", _summary_eq(summary, expected_first), str(summary)),
         Assertion("raw_sheets", raw_ok),
         Assertion("sources_unchanged", hashes_before == hashes_after),
-        Assertion("recalc_after_edit", recalc2.returncode == 0 and _parse_json(recalc2.stdout).get("status") == "success"),
+        Assertion("recalc_after_edit", recalc2.get("total_formulas") == 8, json.dumps(recalc2, ensure_ascii=False)),
         Assertion("summary_after_edit", _summary_eq(summary2, expected_second), str(summary2)),
         Assertion("formula_kept", formula_kept),
     ]
     status = "passed" if all(a.ok for a in assertions) else "failed"
     observed = (
-        f"recalc={recalc_json}；去重 {unique_rows} 行、重复 {dup_rows} 行；"
+        f"recalc={recalc}；去重 {unique_rows} 行、重复 {dup_rows} 行；"
         f"首次汇总 {summary}；改 A001 后 {summary2}；公式保留={formula_kept}；"
         f"原始页一致={raw_ok}；源文件哈希不变={hashes_before == hashes_after}。"
     )
@@ -102,7 +92,7 @@ def run(ctx: Context) -> Outcome:
         input="脚本生成三份销售表，共 13 行，其中 3 个订单号跨文件重复。任务：合并、按订单号去重、保留原始页、按月汇总实收金额。",
         method="用 openpyxl 写出原始页、合并去重页、重复订单页，以及 COUNTIF/SUMIF/SUM 公式汇总页；运行上游 recalc.py；独立核对行数与金额；把 A001 从 1200 改为 1300 后再次重算。",
         expected="去重后 10 行；2026-10/11/12 金额为 3440.5、3370、4735，合计 11545.5；改 A001 后 10 月为 3540.5，合计 11645.5。",
-        observed=observed[:2000],
+        observed=observed,
         limit="只测小样本去重和按月汇总；未测混乱日期、跨表引用、图表和 xlsm。重算依赖 LibreOffice，未在 Microsoft Excel 中验证。绿色 recalc 只说明公式能算出值。",
         assertions=assertions,
         environment_extra=["openpyxl"],
@@ -179,13 +169,32 @@ def load_cell_month(ws, row: int) -> str:
     return str(ws.cell(row, 5).value)
 
 
+def _recalculate(ctx: Context, path: Path) -> dict:
+    scripts = ctx.skill_checkout / "scripts"
+    proc = ctx.run([ctx.python(), str(scripts / "recalc.py"), str(path), "90"], cwd=scripts, timeout=180)
+    try:
+        report = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        report = None
+    if (
+        proc.returncode or not isinstance(report, dict) or "error" in report
+        or report.get("status") != "success" or report.get("total_errors") != 0 or report.get("not_computed")
+    ):
+        detail = (proc.stdout + "\n" + proc.stderr).strip() or "无输出"
+        raise RuntimeError(f"{path.name} 重算失败，recalc.py 退出码 {proc.returncode}，{detail}")
+    return report
+
+
 def _read_summary(path: Path) -> dict[str, tuple[int, float]]:
     wb = load_workbook(path, data_only=True)
     out = {}
-    for row in wb["按月汇总"].iter_rows(min_row=2, values_only=True):
-        if not row[0]:
+    for month, count, total in wb["按月汇总"].iter_rows(min_row=2, max_col=3):
+        if not month.value:
             continue
-        out[str(row[0])] = (int(row[1]), float(row[2]))
+        for cell in (count, total):
+            if type(cell.value) not in (int, float):
+                raise ValueError(f"{path.name} 按月汇总!{cell.coordinate} 缺少有效的公式计算值，实际值为 {cell.value!r}")
+        out[str(month.value)] = (count.value, total.value)
     return out
 
 
@@ -208,15 +217,3 @@ def _raw_sheets_match(work: Path, merged: Path) -> bool:
         if a != b:
             return False
     return True
-
-
-def _parse_json(text: str) -> dict:
-    text = text.strip()
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        start = text.find("{")
-        end = text.rfind("}")
-        if start >= 0 and end > start:
-            return json.loads(text[start : end + 1])
-        return {"raw": text[-300:]}

@@ -14,6 +14,7 @@ schema/               Metadata and result JSON Schema
 runner/skill_tests/   Unified run entry point
 environments/         Per-environment dependencies, lock files, Dockerfiles, devcontainer
 tests/<skill-id>/     Metadata and test script for each skill
+regression/           Runner and skill regression tests
 templates/skill-test/ Template for adding a new test
 results/              Result JSON from the latest actual run
 .github/workflows/    Manual-only offline test workflow
@@ -21,22 +22,27 @@ results/              Result JSON from the latest actual run
 
 ## Quick start
 
+Install Git, Python 3.12 and the system packages in the [environment guide](docs/ENVIRONMENTS.md). Bootstrap installs the Playwright Chromium headless shell if Google Chrome is unavailable. The seven tests do not require npm.
+
 ```bash
 ./scripts/bootstrap.sh
 ./scripts/run.sh fetch
 ./scripts/run.sh run --offline
 ```
 
-Common commands:
+Use these commands to list skills, fetch selected commits, rerun one test, validate results and run the regression suite.
 
 ```bash
 PYTHONPATH=runner .venv/bin/python -m skill_tests list
 PYTHONPATH=runner .venv/bin/python -m skill_tests fetch pptx xlsx
 PYTHONPATH=runner .venv/bin/python -m skill_tests run pdf --offline --out results
 PYTHONPATH=runner .venv/bin/python -m skill_tests validate-results results/*.json
+PYTHONPATH=runner .venv/bin/python -m unittest discover -s regression
 ```
 
-`fetch` needs the network and pulls upstream at the pinned commit. `run --offline` assumes upstream is already in `.cache/upstream/`; the test run itself does not contact third-party services.
+`fetch` downloads the pinned commit. Each run verifies the cached commit and working tree. Run `fetch` again to replace older caches. `run --offline` disables fetching and uses offline browser contexts. Use Docker with `--network none` to isolate subprocesses as well.
+
+Rerunning one test updates that record and the summary for the entire output directory. Use `--out` with an empty directory to keep a batch separate. Each record describes its scope in `kind`, `method` and `limit`. These seven tests do not measure how well a model independently completes the tasks.
 
 ## Design notes
 

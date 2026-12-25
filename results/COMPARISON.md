@@ -1,8 +1,26 @@
-# 与 proposed_results 的对照
+# 2026-12-25 修复后复测
 
-本次结论以重写后的统一入口实际跑出的结果为准。状态与 2026-12-25 手工稿一致，但环境、输入生成方式和部分观察细节不同。
+七个用例沿用上次记录的上游提交。使用 Ubuntu 24.04.5 LTS（aarch64）、Python 3.12.3、LibreOffice 24.2.7.2、Pandoc 3.1.3 和 Chromium 140.0.7339.16。在容器中以只读方式挂载已检查的上游缓存，并用 `--network none` 隔离运行。下表对应本目录的 [summary.json](summary.json) 和七份单项 JSON。
 
-| 技能 | 手工稿 | 本次 | 主要差异 |
+| 技能 | 旧记录 | 复测 | 核对结果 |
+| --- | --- | --- | --- |
+| [docx](docx.json) | passed | passed | 正文替换 4 处，页眉、表格 XML、原稿和分页保持不变，渲染 2 页。 |
+| [pptx](pptx.json) | passed | passed | 对比整个压缩包，仅第 2 页 XML 改动，实际使用的版式、母版和三页备注均保留。 |
+| [xlsx](xlsx.json) | passed | passed | 去重后 10 单，8 个公式两次重算均无错误。改动 A001 后合计由 11545.50 增至 11645.50。 |
+| [pdf](pdf.json) | partial | partial | 3 页表头及 9 行明细逐格核对一致，12 月 8 日的金额留空。原始提取需要规范化字形，文字层仍可读出遮挡金额。 |
+| [frontend-slides](frontend-slides.json) | partial | partial | 键盘翻页和本地图片正常。默认版断网回退到 Noto 字体，嵌入版实际渲染 DMSans-Regular 和 Fraunces-Black。 |
+| [reconciliation](reconciliation.json) | passed | partial | 两表截止日一致，6 笔匹配，3 笔差异合计 29500。明细账期初 300000 依赖假定，差异原因含推测，按[状态判定规范](../docs/SPEC.md)降级。 |
+| [skill-creator](skill-creator.json) | partial | partial | 无效样本按预期原因被拒，包内两份文件逐字节一致。没有运行模型评估与迭代。 |
+
+本次合计 3 项通过、4 项部分通过、0 项失败。单独从空缓存启动 Office 与 Browser 镜像，分别运行 4 项和 1 项，与全量结果一致。
+
+另在 macOS arm64 上使用 LibreOfficeDev 26.8.0.0.alpha0 复测。Excel 首轮重算在 89 秒后超时，报告保留了脚本退出码和超时原因。其他六项与上表状态相同。该次运行共 2 项通过、4 项部分通过、1 项失败，未混入 Ubuntu 汇总。
+
+## 历史记录 · 首次统一运行与 proposed_results 的对照
+
+以下保留首次统一运行的历史对照。首次运行的状态与 2026-12-25 手工稿一致，环境、输入生成方式和部分观察细节不同。
+
+| 技能 | 手工稿 | 首次统一运行 | 主要差异 |
 | --- | --- | --- | --- |
 | pptx | passed | passed | 环境改为 Ubuntu 24.04 / Python 3.12 / LibreOffice 24.2。输入改由 python-pptx 生成，不再使用 pptxgenjs。结论相同。 |
 | xlsx | passed | passed | 汇总数字与改 A001 后的重算结果相同。本次没有复现手工稿里第一次公式写错的过程。pandas 锁定为 2.2.3。 |

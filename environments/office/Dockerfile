@@ -13,9 +13,10 @@ WORKDIR /opt/skill-tests
 COPY environments/python/requirements.lock /tmp/requirements.lock
 RUN python3 -m venv /opt/venv \
     && /opt/venv/bin/pip install --upgrade pip \
-    && /opt/venv/bin/pip install -r /tmp/requirements.lock
+    && /opt/venv/bin/pip install -r /tmp/requirements.lock \
+    && /opt/venv/bin/playwright install --with-deps --only-shell chromium
 
 ENV PATH="/opt/venv/bin:$PATH"
 ENV PYTHONPATH="/opt/skill-tests/runner"
 COPY . /opt/skill-tests
-CMD ["python", "-m", "skill_tests", "run", "--offline"]
+CMD ["./scripts/run-profile.sh", "docx", "pdf", "pptx", "xlsx"]

@@ -14,6 +14,7 @@ schema/               元数据与结果 JSON Schema
 runner/skill_tests/   统一运行入口
 environments/         按环境划分的依赖、锁文件、Dockerfile、devcontainer
 tests/<skill-id>/     每个技能一份元数据与测试脚本
+regression/           运行器与各用例的回归测试
 templates/skill-test/ 新增测试模板
 results/              最近一次实际跑出的结果 JSON
 .github/workflows/    仅手动触发的离线测试工作流
@@ -21,22 +22,27 @@ results/              最近一次实际跑出的结果 JSON
 
 ## 快速开始
 
+先按[环境说明](docs/ENVIRONMENTS.md)准备 Git、Python 3.12 和办公工具。安装脚本在找不到 Google Chrome 时会下载 Playwright 的 Chromium 无头浏览器。当前七项无需 npm。
+
 ```bash
 ./scripts/bootstrap.sh
 ./scripts/run.sh fetch
 ./scripts/run.sh run --offline
 ```
 
-常用命令：
+以下命令分别用于列出技能、按需拉取、重跑单项、检查结果和运行回归测试。
 
 ```bash
 PYTHONPATH=runner .venv/bin/python -m skill_tests list
 PYTHONPATH=runner .venv/bin/python -m skill_tests fetch pptx xlsx
 PYTHONPATH=runner .venv/bin/python -m skill_tests run pdf --offline --out results
 PYTHONPATH=runner .venv/bin/python -m skill_tests validate-results results/*.json
+PYTHONPATH=runner .venv/bin/python -m unittest discover -s regression
 ```
 
-`fetch` 需要网络，用来按固定 commit 拉取上游。`run --offline` 假定上游已在 `.cache/upstream/`，测试过程不再访问第三方服务。
+`fetch` 联网拉取固定提交。每次复用缓存前都会校验提交及工作树，旧版缓存需要重新 `fetch`。`run --offline` 禁止自动拉取，并使用浏览器离线上下文。需要隔离子进程网络时，请按环境说明使用 Docker 的 `--network none`。
+
+重跑单项会更新该项及同目录的 `summary.json`，其余记录保留。要单独保存本批结果，可用 `--out` 指定空目录。测试范围以各项的 `kind`、`method` 和 `limit` 为准，当前七项没有评估模型独立完成任务的能力。
 
 ## 设计要点
 
