@@ -2,7 +2,7 @@
   "name": "trymoe-skill-tests-node",
   "private": true,
   "description": "Optional Node fixtures for skill tests. Current tests generate Office files with Python.",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "dependencies": {
     "docx": "9.5.1",
     "pptxgenjs": "4.0.1"

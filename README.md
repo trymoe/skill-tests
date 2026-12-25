@@ -48,4 +48,4 @@ PYTHONPATH=runner .venv/bin/python -m skill_tests validate-results results/*.jso
 
 ## 许可证
 
-本仓库代码与文档使用 MIT，版权归 TryMoe。测试夹具中的 DM Sans、Fraunces 字体子集遵循 SIL Open Font License 1.1。上游技能仍遵循其各自许可证，本仓库不再分发它们。
+本仓库代码与文档使用 GPL-3.0-only，版权归 © TryMoe。测试夹具中的 DM Sans、Fraunces 字体子集遵循 SIL Open Font License 1.1。上游技能不纳入本仓库，仍遵循其各自许可证。
