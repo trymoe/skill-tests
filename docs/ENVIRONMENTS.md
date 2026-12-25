@@ -9,7 +9,7 @@
 | `python` | 纯脚本、指令演练 | Python 3.12+、PyYAML |
 | `office` | pptx / xlsx / docx / pdf | 上一行，外加 LibreOffice、Poppler、Pandoc、中文字体、openpyxl、python-pptx、python-docx、pdfplumber、reportlab |
 | `browser` | HTML 演示与浏览器检查 | Python、Playwright、Chrome 或 Chromium、fontconfig |
-| `all` | CI 与本机一次跑完全部 7 项 | 以上全部 |
+| `all` | 本机或手动触发的工作流一次跑完全部 7 项 | 以上全部 |
 
 对应文件：
 
@@ -41,7 +41,7 @@ sudo apt-get install -y python3-venv libreoffice-impress libreoffice-writer libr
 - 上游技能检出到 `.cache/upstream/`，与测试代码分开。
 - 每次测试使用独立 `.work/<skill-id>/`。
 - 浏览器离线检查使用 Playwright 的 offline context，并用单独的 fontconfig 屏蔽本机同名字体，避免把系统字体误判成网页字体。
-- CI 先联网安装依赖并 `fetch`，再以 `--offline` 跑测试。测试阶段不配置任何 secret。
+- 手动触发的工作流先联网安装依赖并 `fetch`，再以 `--offline` 跑测试。测试阶段不配置任何 secret。该工作流不会因 push 或 pull request 自动运行。
 
 ## 版本记录
 

@@ -14,7 +14,7 @@ environments/         按环境划分的依赖、锁文件、Dockerfile、devcon
 tests/<skill-id>/     每个技能一份元数据与测试脚本
 templates/skill-test/ 新增测试模板
 results/              最近一次实际跑出的结果 JSON
-.github/workflows/    离线跑全部测试的 CI
+.github/workflows/    仅手动触发的离线测试工作流
 ```
 
 ## 快速开始
@@ -45,6 +45,8 @@ PYTHONPATH=runner .venv/bin/python -m skill_tests validate-results results/*.jso
 - 不同技能使用不同环境配置：`python`、`office`（LibreOffice / Poppler / Pandoc）、`browser`（Chrome 或 Chromium + Playwright）。
 
 更细的判定标准见 [docs/SPEC.md](docs/SPEC.md)，环境见 [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md)，新增测试见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+GitHub Actions 工作流 `skill-tests` 只保留 `workflow_dispatch`，需手动触发，push 和 pull request 不会自动运行。
 
 ## 许可证
 
