@@ -8,7 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from skill_tests import cli, context, envinfo, fetch
+from skill_tests import cli, context, envinfo, fetch, schema_check
 from skill_tests.catalog import discover
 from skill_tests.context import Assertion, Outcome
 from skill_tests.paths import ROOT
@@ -23,7 +23,9 @@ class RunnerTest(unittest.TestCase):
         self.enterContext(patch.object(fetch, "CACHE", self.root / "cache"))
         self.enterContext(redirect_stdout(io.StringIO()))
         self.err = self.enterContext(redirect_stderr(io.StringIO()))
-        self.test = discover(["reconciliation"])[0]
+        self.test = discover(["pdf"])[0]
+        self.skill = load_json(self.test.directory / "skill.json")
+        self.checks = [Assertion(name, True) for name in self.skill["requiredChecks"]]
 
     def test_offline_cache_requires_clean_pinned_checkout(self):
         repo = self.root / "source"
@@ -80,7 +82,7 @@ class RunnerTest(unittest.TestCase):
                                    ("expected", 2000), ("observed", 2000), ("limit", 2000)]:
                 for size in (maximum - 1, maximum, maximum + 1):
                     with self.subTest(field=field, size=size):
-                        outcome = Outcome("passed", "a", "b", "c", "d", "e", "长度边界", [Assertion("input", True)])
+                        outcome = Outcome("passed", "a", "b", "c", "d", "e", "长度边界", self.checks)
                         collect.return_value = {"os": "测" * size if field == "environment" else "test"}
                         if field != "environment":
                             setattr(outcome, field, "测" * size)
@@ -95,10 +97,10 @@ class RunnerTest(unittest.TestCase):
 
     def test_only_scored_checks_gate_pass_and_coverage_reaches_summary(self):
         outcome = Outcome("passed", "a", "b", "c", "d", "e", "校验交付物",
-                          assertions=[Assertion("delivery", True)], observations=[Assertion("raw", False)])
+                          assertions=self.checks, observations=[Assertion("raw", False)])
         with (
             patch.object(cli, "ensure_fetched"),
-            patch.object(context, "collect", return_value={"os": "test"}),
+            patch.object(cli, "collect", return_value={"os": "test"}),
             patch.object(cli, "_load_entry") as entry,
         ):
             entry.return_value.run.return_value = outcome
@@ -108,16 +110,111 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(result["meta"]["observations"], [{"name": "raw", "ok": False}])
         self.assertEqual(load_json(self.out / "summary.json")["results"][0]["coverage"], outcome.coverage)
         meta = result["meta"]
+        original = meta["assertions"]
         for legacy in (False, True):
             if legacy:
                 del meta["coverage"]
-            meta["assertions"] = [{"name": "delivery", "ok": True}]
+            meta["assertions"] = original
             validate_result(result)
-            for checks in ([], [{"name": "delivery", "ok": True}, {"name": "content", "ok": False}]):
+            for checks in ([], original[:1], original[:1] * len(original),
+                           [*original[:-1], dict(original[-1], ok=False)]):
                 with self.subTest(legacy=legacy, checks=checks):
                     meta["assertions"] = checks
                     with self.assertRaisesRegex(SchemaError, "计分检查"):
                         validate_result(result)
+
+    def sample_result(self):
+        outcome = Outcome("passed", "a", "b", "c", "d", "e", "验证 CSV", self.checks)
+        ctx = context.Context(self.test, offline=True, versions={"os": "test"})
+        return cli._to_result(self.test, ctx, outcome, offline=True)
+
+    def test_sources_and_dates_checked_against_pinned_skill(self):
+        data = self.sample_result()
+        validate_result(data)
+        for obj, key, bad in [
+            (data, "version", "a" * 40), (data, "file", "https://example.org/SKILL.md"),
+            (data["meta"], "repo", "other/repo"), (data["meta"], "skillPath", "other/SKILL.md"),
+            (data["value"], "kind", "exercise"), (data["value"], "testedAt", "2026-02-31"),
+            (data["meta"]["assertions"][0], "name", ""),
+        ]:
+            with self.subTest(field=key), patch.dict(obj, {key: bad}), self.assertRaises(SchemaError):
+                validate_result(data)
+        data["file"] = data["file"].replace(data["version"], "a" * 40)
+        data["version"] = "a" * 40
+        with self.assertRaises(SchemaError):
+            validate_result(data)
+
+    def test_partial_needs_all_critical_checks_and_a_documented_secondary_failure(self):
+        data = self.sample_result()
+        data["value"]["status"] = "partial"
+        meta = data["meta"]
+        checks = meta["assertions"]
+        for invalid in ([], checks, [dict(c, ok=False) for c in checks], [*checks[:-1], dict(checks[-1], ok=False)]):
+            with patch.dict(meta, assertions=invalid), self.assertRaises(SchemaError):
+                validate_result(data)
+        with patch.object(schema_check, "load_skill", return_value=dict(self.skill, secondaryChecks=["extra"])):
+            checks.append({"name": "extra", "ok": False})
+            with self.assertRaisesRegex(SchemaError, "缺项"):
+                validate_result(data)
+            checks[-1]["detail"] = "缺次要交付物"
+            validate_result(data)
+            checks[0]["ok"] = False
+            with self.assertRaisesRegex(SchemaError, "failed"):
+                validate_result(data)
+            data["value"]["status"] = "failed"
+            validate_result(data)
+
+    def test_scored_checks_are_unique_and_cannot_move_to_observations(self):
+        data = self.sample_result()
+        meta = data["meta"]
+        meta["observations"] = [meta["assertions"][0]]
+        with self.assertRaisesRegex(SchemaError, "重复"):
+            validate_result(data)
+        meta["assertions"].pop(0)
+        with self.assertRaisesRegex(SchemaError, "缺少"):
+            validate_result(data)
+        for extra in ({"requiredChecks": []}, {"requiredChecks": ["runner"]},
+                      {"secondaryChecks": self.skill["requiredChecks"][:1]}):
+            with self.assertRaises(SchemaError):
+                validate_skill({**self.skill, **extra})
+
+    def test_runner_failure_needs_a_reason_and_cannot_be_an_observation(self):
+        data = self.sample_result()
+        error = {"name": "runner", "ok": False}
+        with patch.dict(data["meta"], observations=[error]), self.assertRaisesRegex(SchemaError, "runner"):
+            validate_result(data)
+        data["value"]["status"] = "failed"
+        data["meta"]["assertions"] = [error]
+        with self.assertRaisesRegex(SchemaError, "runner"):
+            validate_result(data)
+        error["detail"] = "missing upstream files"
+        validate_result(data)
+
+    def test_versions_collected_once_per_batch_and_isolated(self):
+        with (
+            patch.object(cli, "collect", return_value={"os": "test"}) as collect,
+            patch.object(cli, "ensure_fetched", side_effect=[None, RuntimeError("missing")]),
+            patch.object(cli, "_load_entry") as entry,
+        ):
+            def run(ctx):
+                ctx.versions["chromium"] = "140"
+                return Outcome("passed", "a", "b", "c", "d", "e", "范围", self.checks)
+            entry.return_value.run.side_effect = run
+            self.assertEqual(cli.cmd_run(["pdf", "xlsx"], offline=True, out=self.out), 1)
+            collect.assert_called_once_with()
+        self.assertIn("chromium", load_json(self.out / "pdf.json")["meta"]["versions"])
+        self.assertNotIn("chromium", load_json(self.out / "xlsx.json")["meta"]["versions"])
+
+    def test_only_optional_commands_tolerate_timeout_or_launch_failure(self):
+        ctx = context.Context(self.test, offline=True, versions={})
+        for exc in (subprocess.TimeoutExpired(["tool"], 1), FileNotFoundError("tool"),
+                    UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid output")):
+            with patch.object(subprocess, "run", side_effect=exc):
+                result = ctx.observe(["tool"])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(type(exc).__name__, result.stderr)
+                with self.assertRaises(type(exc)):
+                    ctx.run(["tool"])
 
     def test_subset_preserves_directory_summary_and_detects_drift(self):
         with patch.object(cli, "collect", return_value={"os": "test"}):

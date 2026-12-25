@@ -8,5 +8,16 @@
   "environment": "python",
   "entry": "run.py",
   "prompt": "离线校验并打包预写的每周反馈整理技能，检查它引用的周报模板。",
-  "check": "合法样例通过校验，缺少文件头的样例被拒绝。核对名称、触发条件、步骤、模板链接和字段，逐文件比对归档路径与内容。"
+  "check": "合法样例通过，缺失文件头的样例被拒。检查章节正文、模板链接和字段，逐文件比对归档路径与内容。",
+  "requiredChecks": [
+    "validate_new",
+    "validate_pptx_control",
+    "validate_bad",
+    "package",
+    "package_contents",
+    "frontmatter",
+    "trigger_and_steps",
+    "template_link",
+    "template_fields"
+  ]
 }

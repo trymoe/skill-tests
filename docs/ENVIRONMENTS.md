@@ -14,9 +14,8 @@
 对应文件：
 
 - `environments/python/requirements.lock`
-- `environments/office/Dockerfile`
 - `environments/browser/Dockerfile`
-- `environments/all/Dockerfile`
+- `environments/all/Dockerfile`（共用构建步骤，`office` 和 `all` 两个目标）
 - `.devcontainer/devcontainer.json`
 
 ## 本机准备
@@ -36,10 +35,12 @@ sudo apt-get install -y git python3-venv libreoffice-impress libreoffice-writer 
 
 ## 容器
 
-从仓库根目录构建。默认启动命令先获取当前配置需要的固定提交，再运行离线测试。某一项获取失败，仍会尝试其余各项并输出失败记录。以下示例运行全部七项。把 Dockerfile 路径中的 `all` 换为 `office` 或 `browser` 可分别只运行四个办公用例或网页演示。
+从仓库根目录构建。默认启动命令先获取当前配置需要的固定提交，再运行离线测试。某一项获取失败，仍会尝试其余各项并输出失败记录。默认构建 `all` 目标，运行全部七项。只跑办公或浏览器用例时，可选用下面对应的构建命令。
 
 ```bash
 docker build -f environments/all/Dockerfile -t trymoe-skill-tests .
+# docker build -f environments/all/Dockerfile --target office -t trymoe-skill-tests .
+# docker build -f environments/browser/Dockerfile -t trymoe-skill-tests .
 mkdir -p results/work
 docker run --rm -v "$PWD/results/work:/opt/skill-tests/results" trymoe-skill-tests
 ```
@@ -63,4 +64,4 @@ docker run --rm --network none -v "$PWD/.cache:/opt/skill-tests/.cache:ro" \
 
 ## 版本记录
 
-`python -m skill_tests run` 会把实际探测到的版本写入结果 JSON 的 `environment` 和 `meta.versions`。锁文件记录 Python 包版本；系统包版本以运行时探测为准，因为发行版会更新 LibreOffice 与 Poppler。
+`python -m skill_tests run` 每批探测一次工具和依赖版本，各用例独立补充其实际启动的浏览器版本，写入结果 JSON 的 `environment` 和 `meta.versions`。锁文件记录 Python 包版本；系统包版本以运行时探测为准，因为发行版会更新 LibreOffice 与 Poppler。

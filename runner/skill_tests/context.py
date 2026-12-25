@@ -35,14 +35,13 @@ class Outcome:
 
 
 class Context:
-    def __init__(self, test: SkillTest, *, offline: bool):
-        self.test = test
+    def __init__(self, test: SkillTest, *, offline: bool, versions: dict[str, str] | None = None):
         self.offline = offline
         self.root = ROOT
         self.work = WORK / test.id
         self.skill_checkout = skill_root(test)
         self.skill_md = self.skill_checkout / "SKILL.md"
-        self.versions = collect()
+        self.versions = collect() if versions is None else versions.copy()
         if self.work.exists():
             shutil.rmtree(self.work)
         self.work.mkdir(parents=True)
@@ -72,9 +71,14 @@ class Context:
             env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
         )
 
+    def observe(self, cmd: list[str], *, cwd: Path | None = None, timeout: int = 120) -> subprocess.CompletedProcess[str]:
+        """Record optional tool failures without changing the task grade."""
+        try:
+            return self.run(cmd, cwd=cwd, timeout=timeout)
+        except (subprocess.TimeoutExpired, OSError, UnicodeDecodeError) as exc:
+            code = 124 if isinstance(exc, subprocess.TimeoutExpired) else 1
+            return subprocess.CompletedProcess(cmd, code, "", f"{type(exc).__name__}: {exc}")
+
     def sha256(self, path: Path) -> str:
-        h = hashlib.sha256()
         with path.open("rb") as fh:
-            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-                h.update(chunk)
-        return h.hexdigest()
+            return hashlib.file_digest(fh, "sha256").hexdigest()

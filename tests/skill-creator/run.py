@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import posixpath
+import re
 import zipfile
+from pathlib import Path
 
 from skill_tests.context import Assertion, Context, Outcome
 
@@ -50,6 +53,12 @@ TEMPLATE = """# 反馈周报（YYYY-MM-DD ～ YYYY-MM-DD）
 """
 
 
+def _markdown(path: Path) -> str:
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    # Comments and code examples cannot supply the fixture's instructions or links.
+    return re.sub(r"<!--.*?(?:-->|\Z)|(```|~~~).*?(?:\1|\Z)|`[^`\n]*`", "", text, flags=re.S)
+
+
 def run(ctx: Context) -> Outcome:
     work = ctx.work
     skill_dir = work / "weekly-feedback-digest"
@@ -87,19 +96,25 @@ def run(ctx: Context) -> Outcome:
             names = zf.namelist()
             contents_ok = sorted(names) == sorted(files) and all(zf.read(name) == data for name, data in files.items())
 
-    text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
-    template = template_file.read_text(encoding="utf-8") if template_file.is_file() else ""
-    description = next((line for line in text.splitlines() if line.startswith("description:")), "")
+    header, _, body = _markdown(skill_dir / "SKILL.md").partition("\n---\n")
+    description = next((line for line in header.splitlines() if line.startswith("description:")), "")
+    parts = re.split(r"(?m)^##[ \t]+(.+?)[ \t]*$", body)
+    sections = dict(zip(parts[1::2], parts[2::2]))
+    required = {"何时触发": "反馈", "输入": "反馈", "步骤": "合并重复反馈", "完成标准": "周报"}
+    links = re.findall(r"(?<![!\\])\[[^]\n]+\]\(([^()\s]+)\)", sections.get("步骤", ""))
+    template = _markdown(template_file)
+    counts = set(re.findall(r"(?m)^[ \t]*(?:[-*+] +)?(反馈总数|去重后) *[：:] *\S", template))
+    columns = [{cell.strip() for cell in row.split("|")} for row in template.splitlines() if "|" in row]
     assertions = [
         Assertion("validate_new", validate_new.returncode == 0 and validate_new.stdout.strip() == "Skill is valid!", validate_new.stdout + validate_new.stderr),
         Assertion("validate_pptx_control", validate_pptx.returncode == 0 and validate_pptx.stdout.strip() == "Skill is valid!", validate_pptx.stdout + validate_pptx.stderr),
         Assertion("validate_bad", validate_bad.returncode == 1 and validate_bad.stdout.strip() == "No YAML frontmatter found", validate_bad.stdout + validate_bad.stderr),
         Assertion("package", package.returncode == 0 and package_path.exists(), (package.stdout + package.stderr)[-300:]),
         Assertion("package_contents", contents_ok, str(names)),
-        Assertion("frontmatter", f"name: {skill_dir.name}" in text.splitlines() and "整理本周反馈" in description),
-        Assertion("trigger_and_steps", all(s in text for s in ("## 何时触发", "## 输入", "## 步骤", "合并重复反馈", "## 完成标准"))),
-        Assertion("template_link", f"]({template_path})" in text),
-        Assertion("template_fields", all(s in template for s in ("反馈总数", "去重后", "主题", "条数", "代表摘录"))),
+        Assertion("frontmatter", f"name: {skill_dir.name}" in header.splitlines() and "整理本周反馈" in description),
+        Assertion("trigger_and_steps", all(keyword in sections.get(title, "") for title, keyword in required.items())),
+        Assertion("template_link", template_file.is_file() and any(posixpath.normpath(link) == template_path for link in links)),
+        Assertion("template_fields", len(counts) == 2 and any({"主题", "条数", "代表摘录"} <= row for row in columns)),
     ]
     failed = [a.name for a in assertions if not a.ok]
     observed = (
@@ -114,7 +129,7 @@ def run(ctx: Context) -> Outcome:
         status="failed" if failed else "passed",
         coverage="离线校验预写技能与无效样例，核对模板引用和归档完整性。",
         input="预写的 weekly-feedback-digest 技能和周报模板、上游 pptx 技能，以及缺少 YAML 文件头的无效样例。",
-        method="用上游 quick_validate.py 校验三个目录。检查周报样例的触发描述、步骤、模板链接及字段，用上游 package_skill 打包并逐文件比对路径和内容。",
+        method="用上游 quick_validate.py 校验三个目录。排除 Markdown 注释和代码示例，核对四个章节的正文、步骤中相对链接的目标和周报模板字段。用上游 package_skill 打包，逐文件比对路径和内容。",
         expected="周报和 pptx 样例通过校验，缺少文件头的样例被拒绝。周报样例的名称、触发条件、步骤与模板齐全，包内文件与输入逐字节一致。",
         observed=observed,
         limit="样例由测试代码预写。未评估模型从需求创建技能、实际触发与生成周报、启用技能与基线的对比、评分迭代或描述优化。",

@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.formula import Tokenizer
 from openpyxl.styles import Font
 
 from skill_tests.context import Assertion, Context, Outcome
 
+RAW_SHEETS = {"sales_east.xlsx": "原始_华东", "sales_south.xlsx": "原始_华南", "sales_north.xlsx": "原始_华北"}
 SOURCES = {
     "sales_east.xlsx": [
         ("A001", "2026-10-03", "华东", 1200.0),
@@ -45,21 +48,20 @@ def run(ctx: Context) -> Outcome:
     recalc = _recalculate(ctx, merged)
     cached = load_workbook(merged, data_only=True)
     summary = _read_summary(cached, merged.name)
-    unique_rows = cached["合并去重"].max_row - 1
-    dup_rows = cached["重复订单"].max_row - 1
+    unique_ok, dup_ok = _orders_match(cached)
     raw_ok = _raw_sheets_match(work, cached)
     hashes_after = {name: ctx.sha256(work / name) for name in SOURCES}
 
     modified = work / "merged_modified.xlsx"
     wb = load_workbook(merged)
-    ws = wb["合并去重"]
-    for row in ws.iter_rows(min_row=2):
-        if row[0].value == "A001":
-            row[3].value = 1300.0
+    edits = {"A001": 1300.0, "A003": 1700.0, "A005": 2400.0}
+    for row in wb["合并去重"].iter_rows(min_row=2):
+        if row[0].value in edits:
+            row[3].value = edits[row[0].value]
     wb.save(modified)
     recalc2 = _recalculate(ctx, modified)
     summary2 = _read_summary(load_workbook(modified, data_only=True), modified.name)
-    formula_kept = str(load_workbook(modified)["按月汇总"]["C2"].value).startswith("=")
+    formula_kept = _has_formulas(wb) and _has_formulas(load_workbook(modified))
 
     expected_first = {
         "2026-10": (4, 3440.5),
@@ -67,14 +69,17 @@ def run(ctx: Context) -> Outcome:
         "2026-12": (3, 4735.0),
         "合计": (10, 11545.5),
     }
-    expected_second = dict(expected_first)
-    expected_second["2026-10"] = (4, 3540.5)
-    expected_second["合计"] = (10, 11645.5)
+    expected_second = {
+        "2026-10": (4, 3540.5),
+        "2026-11": (3, 3570.0),
+        "2026-12": (3, 5035.0),
+        "合计": (10, 12145.5),
+    }
 
     assertions = [
         Assertion("recalc_success", recalc.get("total_formulas") == 8, json.dumps(recalc, ensure_ascii=False)),
-        Assertion("unique_10", unique_rows == 10, str(unique_rows)),
-        Assertion("dup_3", dup_rows == 3, str(dup_rows)),
+        Assertion("unique_10", unique_ok),
+        Assertion("dup_3", dup_ok),
         Assertion("summary_match", _summary_eq(summary, expected_first), str(summary)),
         Assertion("raw_sheets", raw_ok),
         Assertion("sources_unchanged", hashes_before == hashes_after),
@@ -84,16 +89,16 @@ def run(ctx: Context) -> Outcome:
     ]
     status = "passed" if all(a.ok for a in assertions) else "failed"
     observed = (
-        f"recalc={recalc}；去重 {unique_rows} 行、重复 {dup_rows} 行；"
-        f"首次汇总 {summary}；改 A001 后 {summary2}；公式保留={formula_kept}；"
+        f"recalc={recalc}；去重订单逐行一致={unique_ok}，重复订单逐行一致={dup_ok}；"
+        f"首次汇总 {summary}；三个月各改一笔后 {summary2}；公式保留={formula_kept}；"
         f"原始页一致={raw_ok}；源文件哈希不变={hashes_before == hashes_after}。"
     )
     return Outcome(
         status=status,
         coverage="跨文件去重、按月汇总、保留原始页和修改后的公式重算",
         input="脚本生成三份销售表，共 13 行，其中 3 个订单号跨文件重复。任务：合并、按订单号去重、保留原始页、按月汇总实收金额。",
-        method="用 openpyxl 写出原始页、合并去重页、重复订单页，以及 COUNTIF/SUMIF/SUM 公式汇总页；运行上游 recalc.py；独立核对行数与金额；把 A001 从 1200 改为 1300 后再次重算。",
-        expected="去重后 10 行；2026-10/11/12 金额为 3440.5、3370、4735，合计 11545.5；改 A001 后 10 月为 3540.5，合计 11645.5。",
+        method="用 openpyxl 写出原始页、合并去重页、重复订单页及 COUNTIF/SUMIF/SUM 公式汇总页。运行上游 recalc.py，逐行核对订单、来源和汇总。将 A001、A003、A005 的金额分别增加 100、200、300 后再次重算。",
+        expected="去重订单 10 行，重复订单 3 行。10、11、12 月金额为 3440.5、3370、4735，合计 11545.5。修改后各月为 3540.5、3570、5035，合计 12145.5。",
         observed=observed,
         limit="只测小样本去重和按月汇总；未测混乱日期、跨表引用、图表和 xlsm。重算依赖 LibreOffice，未在 Microsoft Excel 中验证。绿色 recalc 只说明公式能算出值。",
         assertions=assertions,
@@ -111,12 +116,11 @@ def _write_source(path: Path, rows: list[tuple]) -> None:
 
 
 def _merge(work: Path, dest: Path) -> None:
-    mapping = [("sales_east.xlsx", "原始_华东"), ("sales_south.xlsx", "原始_华南"), ("sales_north.xlsx", "原始_华北")]
     wb = Workbook()
     wb.remove(wb.active)
     seen = {}
     dupes = []
-    for fn, sheet in mapping:
+    for fn, sheet in RAW_SHEETS.items():
         rows = load_workbook(work / fn).active.values
         ws = wb.create_sheet(sheet)
         ws.append(next(rows))
@@ -130,8 +134,7 @@ def _merge(work: Path, dest: Path) -> None:
     ws.append(["订单号", "日期", "地区", "实收金额", "月份", "来源文件"])
     months = set()
     for order, day, region, amount, source in sorted(seen.values()):
-        if not hasattr(day, "strftime"):
-            day = datetime.strptime(str(day)[:10], "%Y-%m-%d")
+        day = datetime.fromisoformat(day)
         month = day.strftime("%Y-%m")
         months.add(month)
         ws.append([order, day, region, amount, month, source])
@@ -175,8 +178,10 @@ def _recalculate(ctx: Context, path: Path) -> dict:
 def _read_summary(wb: Workbook, filename: str) -> dict[str, tuple[int, float]]:
     out = {}
     for month, count, total in wb["按月汇总"].iter_rows(min_row=2, max_col=3):
-        if not month.value:
+        if month.value is None and count.value is None and total.value is None:
             continue
+        if not month.value or str(month.value) in out:
+            raise ValueError(f"{filename} 按月汇总!{month.coordinate} 月份或合计缺失或重复，实际值为 {month.value!r}")
         for cell in (count, total):
             if type(cell.value) not in (int, float):
                 raise ValueError(f"{filename} 按月汇总!{cell.coordinate} 缺少有效的公式计算值，实际值为 {cell.value!r}")
@@ -194,9 +199,30 @@ def _summary_eq(got: dict, expected: dict) -> bool:
     return True
 
 
+def _orders_match(wb: Workbook) -> tuple[bool, bool]:
+    rows = [(*row, name) for name, part in SOURCES.items() for row in part]
+    first = {}
+    for row in rows:
+        first.setdefault(row[0], row)
+    unique = Counter((order, datetime.fromisoformat(day), region, amount, day[:7], name)
+                     for order, day, region, amount, name in first.values())
+    duplicates = Counter(rows) - Counter(first.values())
+    return (
+        Counter(wb["合并去重"].iter_rows(min_row=2, values_only=True)) == unique,
+        Counter(wb["重复订单"].iter_rows(min_row=2, values_only=True)) == duplicates,
+    )
+
+
+def _has_formulas(wb: Workbook) -> bool:
+    return all(
+        cell.data_type == "f" and any(token.subtype == "RANGE" for token in Tokenizer(cell.value).items)
+        for row in wb["按月汇总"].iter_rows(min_row=2, min_col=2, max_col=3)
+        for cell in row
+    )
+
+
 def _raw_sheets_match(work: Path, wb: Workbook) -> bool:
-    pairs = [("sales_east.xlsx", "原始_华东"), ("sales_south.xlsx", "原始_华南"), ("sales_north.xlsx", "原始_华北")]
-    for fn, sheet in pairs:
+    for fn, sheet in RAW_SHEETS.items():
         a = list(load_workbook(work / fn).active.iter_rows(values_only=True))
         b = list(wb[sheet].iter_rows(values_only=True))
         if a != b:

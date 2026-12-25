@@ -9,9 +9,9 @@
     "testedAt": "2026-12-25",
     "environment": "Linux 7.2.12-orbstack-00394-gbecdd6130068 (Ubuntu 24.04.5 LTS)；aarch64；Python 3.12.3；LibreOffice 24.2.7.2 420(Build:2)；pandoc 3.1.3；pdftotext version 24.02.0；openpyxl 3.1.5；python-pptx 1.0.2；python-docx 1.2.0；pdfplumber 0.11.7；pdf2image 1.17.0；Pillow 11.3.0；lxml 5.4.0；defusedxml 0.7.1；PyYAML 6.0.2；playwright 1.55.0",
     "input": "脚本生成 2 页文档：页眉含“星河项目”，正文 4 处项目名（1 处拆成两个 run），1 个 4×3 表格，1 个分页符。任务：在副本中把项目名称换成“远山项目”，保留表格和页眉。",
-    "method": "按上游编辑流程：复制、解包、merge_runs.py、只改正文 XML、重新打包；validate.py --original；pandoc 读正文；比对页眉、表格、分页和原稿哈希；soffice 转 PDF；python-docx 打开另存。",
+    "method": "按上游编辑流程复制、解包，运行 merge_runs.py，替换正文 XML 后重新打包。运行 validate.py --original 和 pandoc。核对页眉、表格、分页和原稿哈希，使用 soffice 转 PDF。用 python-docx 逐段核对副本和另存件。",
     "expected": "正文 4 处均改为“远山项目”；表格、页眉、分页不变；原稿不变；文件可再编辑；校验通过。",
-    "observed": "merge 前连续“星河项目”3 处，merge 后 4 处；正文替换后远山项目 4、星河项目 0；validate 退出码 0；页眉保持=True；表格结构保持=True；分页符 1->1；原稿哈希不变=True；渲染页数=2。",
+    "observed": "merge 前连续“星河项目”3 处，merge 后 4 处；正文逐段一致=True，另存后逐段一致=True；validate 退出码 0；页眉保持=True；表格结构保持=True；分页符 1->1；原稿哈希不变=True；渲染页数=2。",
     "limit": "按“保留页眉”只改正文，页眉仍是旧名称。未测修订、批注和 .doc。未在 Microsoft Word 中打开。"
   },
   "meta": {
@@ -32,8 +32,7 @@
       },
       {
         "name": "body_replaced",
-        "ok": true,
-        "detail": "new=4 old=0"
+        "ok": true
       },
       {
         "name": "validate",
@@ -75,6 +74,12 @@
       }
     ],
     "coverage": "正文替换，保留页眉、表格和分页，校验可编辑性与渲染页数",
+    "observations": [
+      {
+        "name": "page_images",
+        "ok": true
+      }
+    ],
     "versions": {
       "os": "Linux 7.2.12-orbstack-00394-gbecdd6130068 (Ubuntu 24.04.5 LTS)",
       "arch": "aarch64",

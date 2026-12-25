@@ -65,7 +65,7 @@
       "properties": {
         "repo": { "type": "string" },
         "skillPath": { "type": "string" },
-        "runner": { "type": "string" },
+        "runner": { "type": "string", "const": "skill_tests" },
         "offline": { "type": "boolean" },
         "coverage": {
           "type": "string",
@@ -80,7 +80,7 @@
             "additionalProperties": false,
             "required": ["name", "ok"],
             "properties": {
-              "name": { "type": "string" },
+              "name": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$" },
               "ok": { "type": "boolean" },
               "detail": { "type": "string" }
             }
@@ -93,7 +93,7 @@
             "additionalProperties": false,
             "required": ["name", "ok"],
             "properties": {
-              "name": { "type": "string" },
+              "name": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$" },
               "ok": { "type": "boolean" },
               "detail": { "type": "string" }
             }

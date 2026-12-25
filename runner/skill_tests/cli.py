@@ -95,8 +95,9 @@ def cmd_run(ids: list[str], *, offline: bool, out: Path) -> int:
     tests = discover(ids or None)
     out.mkdir(parents=True, exist_ok=True)
     failed = 0
+    versions = collect()
     for test in tests:
-        result = run_one(test, offline=offline)
+        result = run_one(test, offline=offline, versions=versions)
         path = out / f"{test.id}.json"
         path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         status = result["value"]["status"]
@@ -108,19 +109,22 @@ def cmd_run(ids: list[str], *, offline: bool, out: Path) -> int:
     return 1 if failed else 0
 
 
-def run_one(test: SkillTest, *, offline: bool) -> dict:
+def run_one(test: SkillTest, *, offline: bool, versions: dict[str, str] | None = None) -> dict:
     ctx = None
     try:
         ensure_fetched(test, offline=offline)
-        ctx = Context(test, offline=offline)
+        ctx = Context(test, offline=offline, versions=versions)
         module = _load_entry(test)
         outcome: Outcome = module.run(ctx)
         result = _to_result(test, ctx, outcome, offline=offline)
         validate_result(result)
         return result
     except Exception as exc:
-        versions = ctx.versions if ctx is not None else collect()
-        tb = traceback.format_exc()
+        if ctx is not None:
+            versions = ctx.versions
+        elif versions is None:
+            versions = collect()
+        reason = f"{type(exc).__name__}: {exc}"
         result = {
             "schemaVersion": 1,
             "id": test.id,
@@ -134,15 +138,15 @@ def run_one(test: SkillTest, *, offline: bool) -> dict:
                 "input": "测试未能完成输入准备、运行或结果校验。",
                 "method": "统一入口在准备、执行或校验结果时捕获异常。",
                 "expected": "测试应完整跑完并给出 passed、partial 或 failed 的业务结论。",
-                "observed": f"{type(exc).__name__}: {exc}"[:2000],
-                "limit": tb[:2000],
+                "observed": reason[:2000],
+                "limit": traceback.format_exc()[:2000],
             },
             "meta": {
                 "repo": test.repo,
                 "skillPath": test.skill_path,
                 "runner": "skill_tests",
                 "offline": offline,
-                "assertions": [{"name": "runner", "ok": False, "detail": str(exc)[:500]}],
+                "assertions": [{"name": "runner", "ok": False, "detail": reason[:500]}],
                 "versions": versions,
             },
         }

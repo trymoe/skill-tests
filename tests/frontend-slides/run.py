@@ -176,7 +176,11 @@ def run(ctx: Context) -> Outcome:
     fontconfig.write_text(_fontconfig(), encoding="utf-8")
     browser = _browse(ctx, deck_a, deck_b, fontconfig)
 
-    extract_note = _extract_pptx(ctx, skill)
+    try:
+        extract_note = _extract_pptx(ctx, skill)
+    except Exception as exc:
+        # Building the optional sample also depends on python-pptx and writable storage.
+        extract_note = f"extract-pptx.py 未完成，{type(exc).__name__} {str(exc)[-180:]}。"
 
     nav_ok = all(item["nav_ok"] for item in browser)
     img_ok = all(item["img_ok"] for item in browser)
@@ -187,7 +191,9 @@ def run(ctx: Context) -> Outcome:
     assertions = [
         Assertion("skill_requires_local_stage", "viewport-base.css" in skill_text and "16:9" in skill_text),
         Assertion("template_mentions_web_fonts", "Google Fonts" in template_md or "Fontshare" in template_md),
-        Assertion("keyboard_nav", nav_ok, json.dumps([{k: i[k] for k in ('deck', 'mode', 'counters')} for i in browser], ensure_ascii=False)),
+        Assertion("keyboard_nav", nav_ok, json.dumps([
+            {k: i[k] for k in ("deck", "mode", "counters", "visible_pages")} for i in browser
+        ], ensure_ascii=False)),
         Assertion("local_image_offline", img_ok),
         Assertion("stage_ratio", ratio_ok),
         Assertion("embedded_fonts_offline", b_font_ok, json.dumps(b_offline, ensure_ascii=False)),
@@ -205,7 +211,7 @@ def run(ctx: Context) -> Outcome:
         font_notes.append(f"{label}时{'两款字体均生效' if used else '未同时使用两款指定字体'}，实际渲染{_font_names(sample)}")
 
     observed = (
-        f"两版方向键翻页{'正常' if nav_ok else '异常'}，本地图片{'完整' if img_ok else '缺失'}，"
+        f"两版页码与可见正文{'一致' if nav_ok else '不一致'}，首页本地图片{'可见' if img_ok else '未正常显示'}，"
         f"舞台比例{'符合' if ratio_ok else '偏离'} 16:9。"
         f"交付版 B 离线{'使用了两款嵌入字体' if b_font_ok else '未通过嵌入字体检查'}，实际渲染{_font_names(b_offline)}。"
         f"外链对照版 A {'，'.join(font_notes)}。{extract_note}"
@@ -213,7 +219,7 @@ def run(ctx: Context) -> Outcome:
     return Outcome(
         status="passed" if all(a.ok for a in assertions) else "failed",
         input="将“社区咖啡角 · 季度回顾”提纲和本地 SVG 做成 5 页 HTML 演示，支持方向键翻页。交付版嵌入字体，另做 Google Fonts 外链对照版。",
-        method="按上游说明生成 HTML，内联 viewport-base.css。用 Playwright 检查两版的翻页、图片和舞台比例，核对第 1 页英文和第 2 页数字实际渲染的 DM Sans 和 Fraunces。交付版 B 嵌入 OFL 字体子集，对照版 A 单独记录外链字体表现。",
+        method="按上游说明生成 HTML，内联 viewport-base.css。用 Playwright 在首页和每次翻页后核对页码与实际可见页，检查正文、首页图片和舞台比例。核对第 1 页英文和第 2 页数字实际渲染的 DM Sans 和 Fraunces。交付版 B 嵌入 OFL 字体子集，对照版 A 单独记录外链字体表现。",
         expected="两版均有 5 页，方向键可前后翻页，本地图片完整，舞台比例为 16:9。交付版断网后仍须使用两款指定字体。",
         observed=observed,
         coverage="5 页 HTML 演示的键盘导航、本地图片、舞台比例和离线嵌入字体渲染。",
@@ -242,6 +248,32 @@ def _fontconfig() -> str:
 """
 
 
+def _slide_state(page) -> dict:
+    return page.evaluate("""() => {
+        // Inspect the final frame of CSS transitions without a fixed delay.
+        for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
+        const visible = el => {
+            if (!el?.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && r.left < innerWidth && r.right > 0 &&
+                r.top < innerHeight && r.bottom > 0;
+        };
+        const slides = [...document.querySelectorAll('.slide')];
+        const shown = slides.filter(visible);
+        const current = shown[0];
+        const readable = slides.length === 5 && shown.length === 1 && current.querySelector('h1,h2') &&
+            [...current.querySelectorAll('h1,h2,p,li,.num')].every(el => visible(el) && el.textContent.trim());
+        const img = slides[0]?.querySelector('img.logo');
+        const counter = document.querySelector('#counter');
+        return {
+            slide: readable ? slides.indexOf(current) + 1 : null,
+            counter: visible(counter) ? counter.innerText : '',
+            img: visible(img) && img.complete && img.naturalWidth > 0 &&
+                img.src === new URL('assets/logo.svg', document.baseURI).href
+        };
+    }""")
+
+
 def _browse(ctx: Context, deck_a: Path, deck_b: Path, fontconfig: Path) -> list[dict]:
     from playwright.sync_api import sync_playwright
 
@@ -258,24 +290,21 @@ def _browse(ctx: Context, deck_a: Path, deck_b: Path, fontconfig: Path) -> list[
                     failed = []
                     page.on("requestfailed", lambda req: failed.append(req.url))
                     page.goto(deck.resolve().as_uri(), wait_until="load")
-                    dm_used, dm_fonts = _rendered_font(page, ".slide.visible .kicker", "DMSans-Regular", external=label == "A")
-                    counters = [page.locator("#counter").inner_text()]
-                    visible_ok = True
+                    states = [_slide_state(page)]
+                    dm_used, dm_fonts = _rendered_font(
+                        page, ".slide.visible .kicker", "DMSans-Regular", external=label == "A"
+                    ) if states[0]["slide"] == 1 else (False, [])
+                    fraunces_used, fraunces_fonts = False, []
                     for step, key in enumerate(["ArrowRight"] * 5 + ["ArrowLeft"]):
                         page.keyboard.press(key)
-                        if step == 0:
+                        states.append(_slide_state(page))
+                        if step == 0 and states[-1]["slide"] == 2:
                             fraunces_used, fraunces_fonts = _rendered_font(
                                 page, ".slide.visible .num", "Fraunces-Black", external=label == "A"
                             )
-                        counters.append(page.locator("#counter").inner_text())
-                        vis = page.evaluate(
-                            """() => [...document.querySelectorAll('.slide')].filter(s => getComputedStyle(s).visibility === 'visible').length"""
-                        )
-                        visible_ok = visible_ok and vis == 1
-                    expected = ["1 / 5", "2 / 5", "3 / 5", "4 / 5", "5 / 5", "5 / 5", "4 / 5"]
-                    img = page.evaluate(
-                        """() => { const i = document.querySelector('img'); return {complete: i.complete, w: i.naturalWidth}; }"""
-                    )
+                    expected = [1, 2, 3, 4, 5, 5, 4]
+                    counters = [s["counter"] for s in states]
+                    visible_pages = [s["slide"] for s in states]
                     stage = page.evaluate(
                         """() => { const r = document.getElementById('deckStage').getBoundingClientRect(); return r.width / r.height; }"""
                     )
@@ -284,8 +313,9 @@ def _browse(ctx: Context, deck_a: Path, deck_b: Path, fontconfig: Path) -> list[
                             "deck": label,
                             "mode": mode,
                             "counters": counters,
-                            "nav_ok": counters == expected and visible_ok,
-                            "img_ok": bool(img["complete"] and img["w"] > 0),
+                            "visible_pages": visible_pages,
+                            "nav_ok": visible_pages == expected and counters == [f"{n} / 5" for n in expected],
+                            "img_ok": states[0]["img"],
                             "ratio": float(stage),
                             "dm_used": dm_used,
                             "fraunces_used": fraunces_used,
@@ -367,5 +397,8 @@ def _extract_pptx(ctx: Context, skill: Path) -> str:
     slide.notes_slide.notes_text_frame.text = "备注"
     prs.save(str(pptx_path))
     out = ctx.work / "pptx_extract"
-    proc = ctx.run([ctx.python(), str(script), str(pptx_path), str(out)], cwd=skill, timeout=60)
-    return f" extract-pptx.py 退出码 {proc.returncode}。"
+    proc = ctx.observe([ctx.python(), str(script), str(pptx_path), str(out)], cwd=skill, timeout=60)
+    if proc.returncode == 124:
+        return "extract-pptx.py 超时（退出码 124），仅记录观察。"
+    detail = (proc.stderr or proc.stdout).strip()[-180:] if proc.returncode else ""
+    return f"extract-pptx.py 退出码 {proc.returncode}。{detail}"

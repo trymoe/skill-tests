@@ -8,5 +8,13 @@
   "environment": "browser",
   "entry": "run.py",
   "prompt": "把这份提纲做成 5 页 HTML 演示。使用本地素材，嵌入字体，支持断网和方向键翻页。",
-  "check": "核对键盘翻页、本地图片、16:9 舞台和交付版的离线字体渲染。外链对照版的字体表现单独记录。"
+  "check": "逐次核对键盘翻页时实际可见的页面、首页图片、16:9 舞台和交付版的离线字体渲染。外链字体表现单列观察。",
+  "requiredChecks": [
+    "skill_requires_local_stage",
+    "template_mentions_web_fonts",
+    "keyboard_nav",
+    "local_image_offline",
+    "stage_ratio",
+    "embedded_fonts_offline"
+  ]
 }

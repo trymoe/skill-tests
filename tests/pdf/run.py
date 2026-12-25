@@ -61,13 +61,7 @@ def run(ctx: Context) -> Outcome:
     headers_ok = pages_ok and all(
         [_normalize(c) for c in item["table"][0]] == TRUTH[item["page"]][0] for item in raw
     )
-    expected = [[str(page), *row] for page, table in TRUTH.items() for row in table[1:]]
-    with csv_path.open(encoding="utf-8", newline="") as fh:
-        actual = [row[:5] for row in list(csv.reader(fh))[1:]]
-    mismatch = next((f"第 {i} 行实得 {row}，预期 {wanted}" for i, (row, wanted)
-                     in enumerate(zip(actual, expected), 1) if row != wanted), "")
-    if len(actual) != len(expected):
-        mismatch = f"实得 {len(actual)} 行，预期 {len(expected)} 行"
+    row_count, mismatch = _check_csv(csv_path)
 
     corrected = sum(
         1 for item in raw for row in item["table"] for cell in row if cell and _normalize(cell) != cell
@@ -91,8 +85,8 @@ def run(ctx: Context) -> Outcome:
     masks = "、".join(f"第 {p} 页第 {i} 行" for p, i in sorted(smudges)) or "未检出"
     observed = (
         f"图片转换退出码 {convert.returncode}，三页表格结构与表头{'正确' if headers_ok else '异常'}。"
-        f"遮挡位置为{masks}。最终 CSV 共 {len(actual)} 行，"
-        f"{mismatch or '页码、日期、类别、项目与金额逐格一致，遮挡金额已留空'}。"
+        f"遮挡位置为{masks}。最终 CSV 共 {row_count} 行明细，"
+        f"{mismatch or '表头与六列明细逐格一致，遮挡金额已留空'}。"
         f"原始提取有 {corrected} 个单元格需规范化字形，文字层{'仍可' if hidden_amount else '未'}读出遮挡金额。"
     )
     return Outcome(
@@ -100,12 +94,32 @@ def run(ctx: Context) -> Outcome:
         coverage="文字型 PDF 的上游转图、表格提取、合并行处理与遮挡金额留空",
         input="生成 6 页中文费用报告。第 3～5 页各有费用表，第 4 页“办公”跨两行，第 5 页一笔金额被遮挡但文字层仍有数值。提取明细并附页码，无法辨认的金额留空。",
         method="运行上游 convert_pdf_to_images.py 转图。测试代码用 pdfplumber 提取表格，按渲染图识别遮挡金额，规范化字形并补全合并类别。回读 CSV 逐格核对。",
-        expected="三页表头正确，9 行的页码、日期、类别、项目、可见金额与页面一致，涂污金额留空。",
+        expected="三页表头和 CSV 表头正确，9 行的页码、日期、类别、项目、金额与备注逐格一致，遮挡金额留空且不写入备注。",
         observed=observed,
         limit="原始文字层可能包含不可见金额。按本例的深色遮挡做图像复核后才交付 CSV。未测其他遮挡样式、扫描件 OCR 和跨页表。",
         assertions=assertions,
         observations=observations,
     )
+
+
+def _check_csv(path: Path) -> tuple[int, str]:
+    with path.open(encoding="utf-8", newline="") as fh:
+        reader = csv.reader(fh)
+        header = next(reader, [])
+        rows = list(reader)
+    if header != ["来源页码", *TRUTH[3][0], "备注"]:
+        return len(rows), "CSV 表头不符"
+    notes = {(4, 2): "合并类别沿用上一行“办公”", (5, 2): "金额被遮挡，留空"}
+    expected = [
+        [str(page), *row, notes.get((page, i), "")]
+        for page, table in TRUTH.items() for i, row in enumerate(table[1:], 1)
+    ]
+    if len(rows) != len(expected):
+        return len(rows), f"预期 {len(expected)} 行明细"
+    for i, (actual, wanted) in enumerate(zip(rows, expected), 1):
+        if actual != wanted:
+            return len(rows), f"第 {i} 行明细与预期不符"
+    return len(rows), ""
 
 
 def _generate(ctx: Context, pdf: Path) -> None:

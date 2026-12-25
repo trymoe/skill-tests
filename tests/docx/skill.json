@@ -8,5 +8,19 @@
   "environment": "office",
   "entry": "run.py",
   "prompt": "在附件的副本中替换项目名称，保留表格布局和页眉。",
-  "check": "抽查页眉、表格、分页和可编辑性。"
+  "check": "逐段核对替换及另存后的正文，检查页眉、表格、分页和原稿是否保持不变。",
+  "requiredChecks": [
+    "merge_runs",
+    "split_run_merged",
+    "body_replaced",
+    "validate",
+    "pandoc",
+    "header_kept",
+    "table_kept",
+    "page_break_kept",
+    "original_unchanged",
+    "editable",
+    "header_python_docx",
+    "rendered_two_pages"
+  ]
 }

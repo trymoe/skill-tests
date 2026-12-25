@@ -62,8 +62,34 @@ class PdfTest(unittest.TestCase):
                 self.assertEqual(outcome.status, "failed")
                 failed = {a.name for a in outcome.assertions if not a.ok}
                 self.assertIn("smudge_detected", failed)
-                self.assertEqual("csv_matches_all_cells" in failed, bool(raw_amount))
+                self.assertIn("csv_matches_all_cells", failed)  # The required mask note is missing too.
                 self.assertEqual(rows[8][4], raw_amount)
+
+    def test_csv_header_and_all_six_cells_are_checked(self):
+        tables = deepcopy(pdf.TRUTH)
+        tables[4][2][1] = None
+        tables[5][2][3] = "1,875.00"
+        raw = [{"page": page, "table": table} for page, table in tables.items()]
+        smudges = {(5, 2)}
+        rows = [["来源页码", "日期", "类别", "项目", "金额(元)", "备注"], *pdf._postprocess(raw, smudges)]
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "expenses.csv"
+
+        def mismatch(data):
+            with path.open("w", encoding="utf-8", newline="") as fh:
+                csv.writer(fh).writerows(data)
+            return pdf._check_csv(path)[1]
+
+        self.assertEqual(mismatch(rows), "")
+        for index, wrong in [
+            (0, ["错误列名"] * 6),
+            (1, rows[1][:-1]),
+            (2, [*rows[2], "多余列"]),
+            (5, [*rows[5][:5], ""]),
+            (8, [*rows[8][:5], "金额 1,875.00"]),
+            (8, [*rows[8][:4], "1,875.00", rows[8][5]]),
+        ]:
+            with self.subTest(row=index, wrong=wrong):
+                self.assertTrue(mismatch([*rows[:index], wrong, *rows[index + 1:]]))
 
 
 class ReconciliationTest(unittest.TestCase):
@@ -128,3 +154,32 @@ class ReconciliationTest(unittest.TestCase):
         self.assertIn("不能结账", reconciliation._conclusion(29500))
         self.assertIn("不能结账", reconciliation._conclusion(-0.01))
         self.assertNotIn("不能结账", reconciliation._conclusion(0))
+
+    def test_report_must_have_unique_correct_conclusions_and_amounts(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        render = reconciliation._render
+        for check, original, wrong in [
+            ("supervisor_review", "需主管复核", "无需主管复核"),
+            ("supervisor_review", "需主管复核。", "需主管复核。\n无需主管复核。"),
+            ("cannot_close", "不能结账", "可以结账（此前不能结账）"),
+            ("cannot_close", "不能结账。", "不能结账。\n可以结账。"),
+            ("matched_6", "GL-1101 ↔ AR-501：50000.00", "GL-1101 ↔ AR-501：0.00"),
+            ("matched_6", "## 已匹配", "## 已匹配\n- GL-1101 ↔ AR-501：50000.00"),
+            ("closing_balances", "期末差额：29500.00", "期末差额：29500.0099"),
+            ("closing_balances", "期末差额：未知", "期末差额：未知\n- 期末差额：29500.00"),
+            ("movement_diff", "本期交易净差额：29500.00", "本期交易净差额：29500.001"),
+        ]:
+            with self.subTest(wrong=wrong), patch.object(
+                reconciliation, "_render", lambda *args: render(*args).replace(original, wrong)
+            ):
+                checks, _ = reconciliation._exercise(work, "未知" in original, False)
+                self.assertFalse(checks[check])
+
+    def test_consistent_but_wrong_pairing_is_not_its_own_reference(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        ar = deepcopy(reconciliation.AR_ROWS)
+        ar[1][0], ar[2][0] = ar[2][0], ar[1][0]
+        with patch.object(reconciliation, "AR_ROWS", ar):
+            checks, _ = reconciliation._exercise(work, False, False)
+        self.assertFalse(checks["matched_6"])
+        self.assertTrue(checks["closing_balances"])

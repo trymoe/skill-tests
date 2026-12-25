@@ -12,7 +12,8 @@
     "skillPath",
     "kind",
     "environment",
-    "entry"
+    "entry",
+    "requiredChecks"
   ],
   "properties": {
     "id": {
@@ -39,6 +40,16 @@
       "enum": ["python", "office", "browser", "all"]
     },
     "entry": { "type": "string", "minLength": 1 },
+    "requiredChecks": {
+      "description": "所有必须通过的关键计分项",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$" }
+    },
+    "secondaryChecks": {
+      "description": "仍须执行和记录，只有这些项失败时可判部分通过",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$" }
+    },
     "prompt": { "type": "string" },
     "check": { "type": "string" },
     "notes": { "type": "string" }

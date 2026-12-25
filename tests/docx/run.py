@@ -19,6 +19,7 @@ def run(ctx: Context) -> Outcome:
     original = work / "original.docx"
     _generate(original)
     before = ctx.sha256(original)
+    expected = [p.text.replace("星河项目", "远山项目") for p in Document(original).paragraphs]
     copy = work / "copy.docx"
     copy.write_bytes(original.read_bytes())
     unpacked = work / "unpacked"
@@ -46,15 +47,14 @@ def run(ctx: Context) -> Outcome:
     breaks_before = _page_breaks(original)
     breaks_after = _page_breaks(edited)
     after = ctx.sha256(original)
-    body = zipfile.ZipFile(edited).read("word/document.xml").decode("utf-8")
-    body_new = body.count("远山项目")
-    body_old = body.count("星河项目")
-
-    doc = Document(str(edited))
+    doc = Document(edited)
+    body_ok = [p.text for p in doc.paragraphs] == expected
     header_para = doc.sections[0].header.paragraphs[0].text
     resaved = work / "edited_resaved.docx"
-    doc.save(str(resaved))
+    doc.save(resaved)
+    resave_ok = resaved.exists() and [p.text for p in Document(resaved).paragraphs] == expected
 
+    observations = []
     pdf_pages = None
     soffice = ctx.run(
         [ctx.python(), str(skill / "scripts" / "office" / "soffice.py"), "--headless", "--convert-to", "pdf", str(edited)],
@@ -66,26 +66,28 @@ def run(ctx: Context) -> Outcome:
         info = ctx.run(["pdfinfo", str(pdf)])
         m = re.search(r"Pages:\s+(\d+)", info.stdout)
         pdf_pages = int(m.group(1)) if m else None
-        ctx.run(["pdftoppm", "-jpeg", "-r", "80", str(pdf), str(work / "page")])
+        preview = ctx.observe(["pdftoppm", "-jpeg", "-r", "80", str(pdf), str(work / "page")])
+        observations.append(Assertion("page_images", preview.returncode == 0 and len(list(work.glob("page-*.jpg"))) == 2,
+                                      preview.stderr[-200:]))
 
     assertions = [
         Assertion("merge_runs", merge.returncode == 0, (merge.stdout + merge.stderr)[-200:]),
         Assertion("split_run_merged", before_count < 4 and after_merge == 4, f"{before_count}->{after_merge}"),
-        Assertion("body_replaced", body_new == 4 and body_old == 0, f"new={body_new} old={body_old}"),
+        Assertion("body_replaced", body_ok),
         Assertion("validate", validate.returncode == 0 and "PASSED" in (validate.stdout + validate.stderr), (validate.stdout + validate.stderr)[-200:]),
         Assertion("pandoc", pandoc.returncode == 0 and pandoc.stdout.count("远山项目") >= 4 and "星河项目" not in pandoc.stdout),
         Assertion("header_kept", header_same and "星河项目" in header_text),
         Assertion("table_kept", table_same),
         Assertion("page_break_kept", breaks_before == 1 and breaks_after == 1),
         Assertion("original_unchanged", before == after),
-        Assertion("editable", resaved.exists() and "远山项目" in "".join(p.text for p in Document(str(resaved)).paragraphs)),
+        Assertion("editable", resave_ok),
         Assertion("header_python_docx", "星河项目" in header_para),
         Assertion("rendered_two_pages", pdf_pages == 2, f"pages={pdf_pages} soffice={soffice.returncode}"),
     ]
     status = "passed" if all(a.ok for a in assertions) else "failed"
     observed = (
         f"merge 前连续“星河项目”{before_count} 处，merge 后 {after_merge} 处；"
-        f"正文替换后远山项目 {body_new}、星河项目 {body_old}；validate 退出码 {validate.returncode}；"
+        f"正文逐段一致={body_ok}，另存后逐段一致={resave_ok}；validate 退出码 {validate.returncode}；"
         f"页眉保持={header_same}；表格结构保持={table_same}；分页符 {breaks_before}->{breaks_after}；"
         f"原稿哈希不变={before == after}；渲染页数={pdf_pages}。"
     )
@@ -93,11 +95,12 @@ def run(ctx: Context) -> Outcome:
         status=status,
         coverage="正文替换，保留页眉、表格和分页，校验可编辑性与渲染页数",
         input="脚本生成 2 页文档：页眉含“星河项目”，正文 4 处项目名（1 处拆成两个 run），1 个 4×3 表格，1 个分页符。任务：在副本中把项目名称换成“远山项目”，保留表格和页眉。",
-        method="按上游编辑流程：复制、解包、merge_runs.py、只改正文 XML、重新打包；validate.py --original；pandoc 读正文；比对页眉、表格、分页和原稿哈希；soffice 转 PDF；python-docx 打开另存。",
+        method="按上游编辑流程复制、解包，运行 merge_runs.py，替换正文 XML 后重新打包。运行 validate.py --original 和 pandoc。核对页眉、表格、分页和原稿哈希，使用 soffice 转 PDF。用 python-docx 逐段核对副本和另存件。",
         expected="正文 4 处均改为“远山项目”；表格、页眉、分页不变；原稿不变；文件可再编辑；校验通过。",
         observed=observed,
         limit="按“保留页眉”只改正文，页眉仍是旧名称。未测修订、批注和 .doc。未在 Microsoft Word 中打开。",
         assertions=assertions,
+        observations=observations,
     )
 
 

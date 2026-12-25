@@ -8,5 +8,17 @@
   "environment": "office",
   "entry": "run.py",
   "prompt": "请在副本中把第 2 页标题改为“本季度总结”，保留母版和讲者备注。",
-  "check": "原稿保持不变，副本标题可编辑，备注没有丢失。"
+  "check": "核对第 2 页完整标题、表格和再次编辑的实际内容。保留原稿、版式、母版和讲者备注。",
+  "requiredChecks": [
+    "original_unchanged",
+    "slide_text_new_title",
+    "validate_passed",
+    "masters_same",
+    "notes_same",
+    "only_slide2_changed",
+    "table_kept",
+    "reedit_validate",
+    "title_editable",
+    "rendered"
+  ]
 }

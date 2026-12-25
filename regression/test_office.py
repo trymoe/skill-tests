@@ -6,6 +6,9 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import Mock, patch
 
+from docx.document import Document
+from pptx.presentation import Presentation
+
 from tests.docx import run as docx
 from tests.pptx import run as pptx
 from tests.xlsx import run as xlsx
@@ -18,6 +21,129 @@ class OfficeTest(unittest.TestCase):
         self.work = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.ctx = Mock(work=self.work, skill_checkout=self.work)
         self.ctx.sha256.side_effect = Path.read_bytes
+        self.ctx.run.return_value = CompletedProcess([], 0, "本季度总结\nPASSED\n", "")
+        self.ctx.observe.return_value = CompletedProcess([], 1, "", "thumbnail unavailable")
+
+    def test_optional_docx_previews_do_not_gate_page_count(self):
+        (self.work / "edited.pdf").touch()
+        self.ctx.run.return_value = CompletedProcess([], 0, "Pages: 2", "")
+        result = docx.run(self.ctx)
+        self.assertTrue(next(a.ok for a in result.assertions if a.name == "rendered_two_pages"))
+        self.assertEqual([(a.name, a.ok) for a in result.observations], [("page_images", False)])
+
+    def workbook(self):
+        for name, rows in xlsx.SOURCES.items():
+            xlsx._write_source(self.work / name, rows)
+        path = self.work / "merged.xlsx"
+        xlsx._merge(self.work, path)
+        return xlsx.load_workbook(path)
+
+    def test_same_row_counts_do_not_hide_bad_orders(self):
+        wb = self.workbook()
+        self.assertEqual(xlsx._orders_match(wb), (True, True))
+        wb["合并去重"]["A3"] = "A003"
+        self.assertEqual(xlsx._orders_match(wb), (False, True))
+        wb["重复订单"]["A2"] = "不存在"
+        self.assertEqual(xlsx._orders_match(wb), (False, False))
+
+    def test_duplicate_month_or_total_is_not_overwritten(self):
+        for label in ("2026-11", "合计"):
+            with self.subTest(label=label):
+                wb = xlsx.Workbook()
+                wb.active.title = "按月汇总"
+                wb.active.append(["月份", "订单数", "实收金额合计"])
+                wb.active.append([label, 999, 99999])
+                wb.active.append([label, 3, 3370])
+                with self.assertRaisesRegex(ValueError, "重复"):
+                    xlsx._read_summary(wb, "test.xlsx")
+
+    def test_every_month_and_total_must_have_formula_references(self):
+        wb = self.workbook()
+        self.assertTrue(xlsx._has_formulas(wb))
+        for address, constant in (("B2", "=4"), ("C3", "=3370"), ("C4", "=4735"), ("C5", 11545.5)):
+            with self.subTest(address=address):
+                cell = wb["按月汇总"][address]
+                original = cell.value
+                cell.value = constant
+                self.assertFalse(xlsx._has_formulas(wb))
+                cell.value = original
+
+    def test_recalculation_changes_one_amount_per_month(self):
+        with patch.object(xlsx, "_recalculate", return_value={"total_formulas": 8}), \
+                patch.object(xlsx, "_read_summary", return_value={}):
+            xlsx.run(self.ctx)
+        original = xlsx.load_workbook(self.work / "merged.xlsx")["合并去重"]
+        modified = xlsx.load_workbook(self.work / "merged_modified.xlsx")["合并去重"]
+        edits = [(a[4], b[3] - a[3]) for a, b in zip(original.values, modified.values) if b[3] != a[3]]
+        self.assertCountEqual(edits, [("2026-10", 100), ("2026-11", 200), ("2026-12", 300)])
+
+    def run_slides(self):
+        (self.work / "edited.pdf").touch()
+        (self.work / "slide-1.jpg").touch()
+        outcome = pptx.run(self.ctx)
+        return {a.name for a in outcome.assertions if not a.ok}
+
+    def test_wrong_title_and_changed_table_fail_despite_new_title_in_output(self):
+        repack = pptx._repack
+
+        def corrupt(directory, target):
+            part = directory / "ppt/slides/slide2.xml"
+            xml = part.read_text().replace("本季度总结", "季度业绩概览（本季度总结）")
+            part.write_text(xml.replace(">120<", ">99999<"))
+            repack(directory, target)
+
+        with patch.object(pptx, "_repack", corrupt):
+            self.assertEqual(self.run_slides(), {"slide_text_new_title", "table_kept", "only_slide2_changed", "title_editable"})
+
+    def test_reedit_must_persist_to_disk(self):
+        save = Presentation.save
+
+        def no_edit(deck, path):
+            if Path(path).name == "edited_reedit.pptx":
+                return Path(path).write_bytes((self.work / "edited.pptx").read_bytes())
+            return save(deck, path)
+
+        with patch.object(Presentation, "save", no_edit):
+            self.assertEqual(self.run_slides(), {"title_editable"})
+
+    def test_slide_text_error_fails_even_with_title_in_output(self):
+        self.ctx.run.side_effect = lambda cmd, **kw: (
+            CompletedProcess(cmd, 1, "本季度总结\n", "failed")
+            if str(cmd[1]).endswith("slide_text.py") else self.ctx.run.return_value
+        )
+        self.assertEqual(self.run_slides(), {"slide_text_new_title"})
+
+    def test_docx_extra_replacement_cannot_cover_up_a_missed_paragraph(self):
+        repack = docx._repack
+
+        def corrupt(directory, target):
+            repack(directory, target)
+            doc = docx.Document(target)
+            doc.paragraphs[1].text = "本计划书适用于远山项目的实施阶段。"
+            doc.paragraphs[0].text = "远山项目远山项目计划书"
+            doc.paragraphs[-1].text = "错误项目的主要风险是第三方接口延期。"
+            doc.save(target)
+
+        with patch.object(docx, "_repack", corrupt):
+            checks = {a.name: a.ok for a in docx.run(self.ctx).assertions}
+        self.assertFalse(checks["body_replaced"])
+        self.assertFalse(checks["editable"])
+
+    def test_docx_resave_is_checked_independently(self):
+        save = Document.save
+
+        def alter(doc, path):
+            if Path(path).name == "original.docx":
+                # Simulate merge_runs.py for this test of the saved document.
+                doc.paragraphs[1].text = doc.paragraphs[1].text
+            if Path(path).name == "edited_resaved.docx":
+                doc.paragraphs[-1].text = "内容丢失"
+            save(doc, path)
+
+        with patch.object(Document, "save", alter):
+            checks = {a.name: a.ok for a in docx.run(self.ctx).assertions}
+        self.assertTrue(checks["body_replaced"])
+        self.assertFalse(checks["editable"])
 
     def test_docx_cell_width(self):
         original, edited = self.work / "a.docx", self.work / "b.docx"
@@ -97,3 +223,23 @@ class OfficeTest(unittest.TestCase):
         result = self._run_creator(corrupt=True)
         self.assertEqual(result.status, "failed")
         self.assertEqual({a.name for a in result.assertions if not a.ok}, {"validate_bad", "package_contents"})
+
+    def test_creator_empty_sections_and_commented_fields_fail(self):
+        empty = creator.SKILL_MD.split("## 何时触发")[0] + (
+            "## 何时触发\n## 输入\n## 步骤\n<!-- 合并重复反馈\n"
+            "[模板](references/weekly-report-template.md) -->\n## 完成标准\n"
+        )
+        with patch.object(creator, "SKILL_MD", empty), patch.object(creator, "TEMPLATE", f"<!--\n{creator.TEMPLATE}\n-->"):
+            result = self._run_creator()
+        self.assertEqual({a.name for a in result.assertions if not a.ok},
+                         {"trigger_and_steps", "template_link", "template_fields"})
+
+    def test_creator_partial_link_fails(self):
+        broken = creator.SKILL_MD.replace("[references/weekly-report-template.md]", "]")
+        with patch.object(creator, "SKILL_MD", broken):
+            result = self._run_creator()
+        self.assertEqual([a.name for a in result.assertions if not a.ok], ["template_link"])
+
+    def test_creator_relative_link_with_dot_prefix_passes(self):
+        with patch.object(creator, "SKILL_MD", creator.SKILL_MD.replace("](references/", "](./references/")):
+            self.assertEqual(self._run_creator().status, "passed")

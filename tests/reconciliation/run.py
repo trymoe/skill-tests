@@ -32,6 +32,14 @@ AR_ROWS = [
     ["期初余额", "2026-11-01", "", "", "300000.00", ""],
     ["截止日", "2026-11-30", "", "", "", ""],
 ]
+EXPECTED_MATCHES = [
+    ("GL-1101", "AR-501", 50000),
+    ("GL-1108", "AR-502", -30000),
+    ("GL-1115", "AR-503", 42000),
+    ("GL-1126", "AR-504", -20000),
+    ("GL-1133", "AR-505", 26000),
+    ("GL-1140", "AR-506", -12000),
+]
 
 
 def run(ctx: Context) -> Outcome:
@@ -57,7 +65,7 @@ def run(ctx: Context) -> Outcome:
     return Outcome(
         status="passed" if all(a.ok for a in assertions) else "failed",
         input="虚构 2026 年 11 月总账与应收明细账。分别提供完整数据、缺明细账期初、缺 AR-508 凭据和两者都缺的输入。",
-        method="按技能说明核对截止日，按日期和金额逐笔匹配。分别计算本期交易净差额与期末余额差额，回读四份报告核对原始单号、金额、凭据、事实与推测、复核及结账结论。",
+        method="按技能说明核对截止日，按日期和金额逐笔匹配。分别计算本期交易净差额与期末余额差额，回读四份报告，逐笔比对六组匹配单号与金额，核对凭据、事实和推测。逐行核对余额、差额、主管复核要求与结账结论，拒绝重复或矛盾的结论。",
         expected="两账均截止 2026-11-30，匹配 6 笔，3 笔未匹配交易合计 29500。期初已知时明细账期末 377500，较总账多 29500。缺期初时不得推算期末余额和差额。缺凭据须明示，原因未证实须待查，需主管复核且不能结账。",
         observed="".join(observations),
         coverage="总账与应收明细账对账，交叉检查期初余额和交易凭据有无的四种组合。",
@@ -153,40 +161,55 @@ def _exercise(work: Path, missing_opening: bool, missing_receipt: bool) -> tuple
     report = work / "reconciliation_2026-11.md"
     conclusion = _conclusion(diff) if cutoff_ok else "账表截止日不符合本次对账期间，无法判断能否结账。"
     report.write_text(_render(gl_end, ar_end, diff, movement_diff, matched, items, conclusion), encoding="utf-8")
-    text = report.read_text(encoding="utf-8")
+    lines = report.read_text(encoding="utf-8").splitlines()
+
+    def lines_with(label: str) -> list[str]:
+        return [line.strip() for line in lines if label in line]
 
     item_sum = sum(i["amount"] for i in items)
     if missing_opening:
-        closing_ok = (ar_end is None and diff is None and "明细账期初缺失" in text
-                      and "明细账期末余额：未知" in text and "期末差额：未知" in text)
+        closing_ok = (ar_end is None and diff is None
+                      and lines_with("明细账期末余额") == ["- 明细账期末余额：未知"]
+                      and lines_with("期末差额") == ["- 期末差额：未知"])
+        expected_close = "明细账期初缺失，需补齐后复核，不能结账。"
     else:
-        closing_ok = (ar_end == 377500 and diff == 29500 and "明细账期末余额：377500.00" in text
-                      and "期末差额：29500.00" in text)
-    details = {i["ref"]: next((line for line in text.splitlines() if f" {i['ref']} 金额 " in line), "")
+        closing_ok = (ar_end == 377500 and diff == 29500
+                      and lines_with("明细账期末余额") == ["- 明细账期末余额：377500.00"]
+                      and lines_with("期末差额") == ["- 期末差额：29500.00"])
+        expected_close = "存在未解释差额，按技能示例阈值不能结账。"
+    details = {i["ref"]: next((line for line in lines if f" {i['ref']} 金额 " in line), "")
                for i in items}
     missing_refs = [a["单据号"] for a in ar_only if not a["凭证附件"].strip()]
     checks = {
-        "same_cutoff": cutoff_ok,
-        "matched_6": len(matched) == 6 and all(f"{g} ↔ {a}" in text for g, a, _ in matched),
-        "closing_balances": closing_ok and gl_end == 348000 and "总账期末余额：348000.00" in text,
-        "movement_diff": item_sum == movement_diff == 29500 and "本期交易净差额：29500.00" in text,
-        "difference_refs": len(items) == 3 and {i["ref"]: i["amount"] for i in items} == {
+        "same_cutoff": cutoff_ok and lines_with("应收账款对账") == ["# 应收账款对账（2026-11-30）"],
+        "matched_6": sorted(matched) == EXPECTED_MATCHES and sorted(lines_with("↔")) == [
+            f"- {g} ↔ {a}：{amount:.2f}" for g, a, amount in EXPECTED_MATCHES
+        ],
+        "closing_balances": closing_ok and gl_end == 348000 and lines_with("总账期末余额") == ["- 总账期末余额：348000.00"],
+        "movement_diff": item_sum == movement_diff == 29500 and lines_with("本期交易净差额") == [
+            "- 本期交易净差额：29500.00（明细账 − 总账）"
+        ],
+        "difference_refs": len(items) == len(lines_with(" 金额 ")) == 3 and {i["ref"]: i["amount"] for i in items} == {
             "GL-1120": 8000, "AR-507": 15000, "AR-508": 6500,
         },
         "missing_evidence_flagged": ("AR-508" in missing_refs) == missing_receipt and all(
-            "凭据：" + (a["凭证附件"].strip() or "缺少凭据，标为待查") in details[a["单据号"]]
+            f"；凭据：{a['凭证附件'].strip() or '缺少凭据，标为待查'}；" in details[a["单据号"]]
             for a in ar_only
         ),
         "unconfirmed_items_pending": all(
-            i["category"] == "待查" and f"金额 {i['amount']:.2f}；分类 待查；" in details[i["ref"]]
+            i["category"] == "待查" and details[i["ref"]].startswith(
+                f"- {i['id']} {i['ref']} 金额 {i['amount']:.2f}；分类 待查；"
+            )
             for i in items
         ),
         "facts_and_guesses_separated": all(
-            f"事实：{i['fact']}；推测：{i['guess']}" in details[i["ref"]] for i in items
+            f"；事实：{i['fact']}；推测：{i['guess']}；" in details[i["ref"]] for i in items
         ),
-        "cannot_close": "不能结账" in text,
-        "supervisor_review": "需主管复核" in text,
+        "cannot_close": lines_with("结账") == [expected_close],
+        "supervisor_review": lines_with("主管") == ["- 按技能示例阈值，单项超过 10000 需主管复核。"],
     }
+    if not all(checks.values()):
+        return checks, "未通过的检查为" + "、".join(key for key, ok in checks.items() if not ok) + "。"
     observed = ("明细账期末余额和期末差额均未知。" if diff is None
                 else f"明细账期末余额为 {ar_end:.2f}，期末差额为 {diff:.2f}。")
     if missing_refs:
@@ -194,7 +217,7 @@ def _exercise(work: Path, missing_opening: bool, missing_receipt: bool) -> tuple
     if not missing_opening and not missing_receipt:
         refs = "、".join(f"{i['ref']} {i['amount']:.2f} {i['category']}" for i in items)
         observed += f"总账期末 {gl_end:.2f}，匹配 {len(matched)} 笔。未匹配记录为 {refs}。"
-    observed += f"本期未匹配 {len(items)} 笔，合计 {item_sum:.2f}。{conclusion}"
+    observed += f"本期未匹配 {len(items)} 笔，合计 {item_sum:.2f}，需主管复核。{conclusion}"
     return checks, observed
 
 

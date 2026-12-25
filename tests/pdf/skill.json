@@ -8,5 +8,12 @@
   "environment": "office",
   "entry": "run.py",
   "prompt": "提取报告第 3～5 页的费用明细，附来源页码，对无法辨认的单元格留空。",
-  "check": "核对三页表头和最终 CSV 的 9 行明细，合并类别正确、遮挡金额留空。另行记录原始文字的字形差异与遮挡金额读取情况。"
+  "check": "核对三页表头及最终 CSV 的表头、九行六列明细和备注。合并类别正确，遮挡金额留空。原始提取差异单列观察。",
+  "requiredChecks": [
+    "convert_images",
+    "three_tables",
+    "headers",
+    "smudge_detected",
+    "csv_matches_all_cells"
+  ]
 }

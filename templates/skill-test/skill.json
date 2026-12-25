@@ -8,5 +8,8 @@
   "environment": "python",
   "entry": "run.py",
   "prompt": "站内示例任务",
-  "check": "站内检查要点"
+  "check": "站内检查要点",
+  "requiredChecks": [
+    "template_smoke"
+  ]
 }

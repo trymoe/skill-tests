@@ -8,5 +8,16 @@
   "environment": "office",
   "entry": "run.py",
   "prompt": "合并三份销售表，按订单号去重，保留原始数据页，并按月份汇总实收金额。",
-  "check": "逐月核对总额和去重行数，修改一笔输入后检查公式能否重算。"
+  "check": "逐行核对去重与重复订单，校验各月汇总及合计。每月各改一笔金额后检查公式重算。",
+  "requiredChecks": [
+    "recalc_success",
+    "unique_10",
+    "dup_3",
+    "summary_match",
+    "raw_sheets",
+    "sources_unchanged",
+    "recalc_after_edit",
+    "summary_after_edit",
+    "formula_kept"
+  ]
 }

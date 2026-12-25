@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from importlib import import_module
 from pathlib import Path
+from subprocess import TimeoutExpired
 from unittest.mock import patch
 
 from skill_tests import context
@@ -12,7 +13,7 @@ slides = import_module("tests.frontend-slides.run")
 
 
 class SlidesTest(unittest.TestCase):
-    sample = dict(mode="offline", counters=[], nav_ok=True, img_ok=True, ratio=16 / 9,
+    sample = dict(mode="offline", counters=[], visible_pages=[], nav_ok=True, img_ok=True, ratio=16 / 9,
                   google_failed=False, dm_used=True, fraunces_used=True, platform_fonts={})
 
     def setUp(self):
@@ -24,7 +25,9 @@ class SlidesTest(unittest.TestCase):
         (work / "SKILL.md").write_text("16:9 viewport-base.css", encoding="utf-8")
         (work / "html-template.md").write_text("Google Fonts", encoding="utf-8")
         (work / "viewport-base.css").write_text(
-            ".deck-stage{width:1920px;height:1080px}.slide{visibility:hidden}.slide.active{visibility:visible}",
+            ".deck-stage{width:1920px;height:1080px;transform-origin:0 0}"
+            ".slide{position:absolute;inset:0;visibility:hidden}.slide.active{visibility:visible}"
+            "#counter{position:fixed;bottom:0}",
             encoding="utf-8",
         )
 
@@ -34,6 +37,43 @@ class SlidesTest(unittest.TestCase):
         self.assertTrue(all(a.ok for a in result.assertions))
         self.assertEqual([(a.name, a.ok) for a in result.observations], [("google_fonts_offline", False)])
         self.assertIn("联网未测", result.observed)
+
+    def test_counter_advances_while_page_stalls_at_two(self):
+        stalled = slides.TEMPLATE.replace("i === this.currentSlide", "i === Math.min(1, this.currentSlide)")
+        with patch.object(slides, "TEMPLATE", stalled):
+            result = slides.run(self.ctx)
+        self.assertEqual([a.name for a in result.assertions if not a.ok], ["keyboard_nav"])
+
+    def test_transparent_pages_fail_despite_visible_css_visibility(self):
+        with patch.object(slides, "TEMPLATE", slides.TEMPLATE.replace("</style>", ".slide{opacity:0!important}</style>")):
+            result = slides.run(self.ctx)
+        self.assertIn("keyboard_nav", [a.name for a in result.assertions if not a.ok])
+
+    def test_hidden_logo_fails_even_if_decoded(self):
+        with patch.object(slides, "TEMPLATE", slides.TEMPLATE.replace("<img ", '<img style="display:none" ')):
+            result = slides.run(self.ctx)
+        self.assertEqual([a.name for a in result.assertions if not a.ok], ["local_image_offline"])
+
+    def test_optional_sample_creation_failure_is_reported_only(self):
+        decks = [dict(self.sample, deck="A"), dict(self.sample, deck="B")]
+        with patch.object(slides, "_browse", return_value=decks), patch.object(
+            slides, "_extract_pptx", side_effect=OSError("sample creation failed")
+        ):
+            result = slides.run(self.ctx)
+        self.assertEqual(result.status, "passed")
+        self.assertIn("sample creation failed", result.observed)
+
+    def test_optional_extraction_timeout_is_reported_only(self):
+        decks = [dict(self.sample, deck="A"), dict(self.sample, deck="B")]
+        script = self.ctx.skill_checkout / "scripts" / "extract-pptx.py"
+        script.parent.mkdir()
+        script.touch()
+        with patch.object(slides, "_browse", return_value=decks), patch.object(
+            self.ctx, "run", side_effect=TimeoutExpired([str(script)], 60)
+        ):
+            result = slides.run(self.ctx)
+        self.assertEqual(result.status, "passed")
+        self.assertIn("超时（退出码 124）", result.observed)
 
     def test_only_external_faces_may_have_optical_sizes(self):
         for face, sized, wrong in [

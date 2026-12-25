@@ -1,4 +1,4 @@
-FROM ubuntu:24.04
+FROM ubuntu:24.04 AS base
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -19,4 +19,9 @@ RUN python3 -m venv /opt/venv \
 ENV PATH="/opt/venv/bin:$PATH"
 ENV PYTHONPATH="/opt/skill-tests/runner"
 COPY . /opt/skill-tests
+
+FROM base AS office
+CMD ["./scripts/run-profile.sh", "docx", "pdf", "pptx", "xlsx"]
+
+FROM base AS all
 CMD ["./scripts/run-profile.sh"]

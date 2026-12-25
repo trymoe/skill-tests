@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
-from .paths import SCHEMA
+from .paths import SCHEMA, TESTS
 
 
 class SchemaError(ValueError):
@@ -62,25 +63,69 @@ def _type_ok(instance: Any, expected: str) -> bool:
         "string": str,
         "integer": int,
         "boolean": bool,
-        "number": (int, float),
     }
     py = mapping[expected]
     if expected == "integer" and isinstance(instance, bool):
-        return False
-    if expected == "number" and isinstance(instance, bool):
         return False
     return isinstance(instance, py)
 
 
 def validate_skill(data: dict[str, Any]) -> None:
     validate(data, load_schema("skill.schema.json"))
+    names = data["requiredChecks"] + data.get("secondaryChecks", [])
+    if not data["requiredChecks"] or len(names) != len(set(names)) or "runner" in names:
+        raise SchemaError("必须声明关键计分检查，名称不能重复或使用保留名 runner")
+
+
+def load_skill(directory: Path) -> dict[str, Any]:
+    path = directory / "skill.json"
+    data = load_json(path)
+    validate_skill(data)
+    if data["id"] != directory.name:
+        raise SchemaError(f"{path}: id {data['id']} does not match directory {directory.name}")
+    return data
+
+
+def skill_url(skill: dict[str, Any]) -> str:
+    return f"https://github.com/{skill['repo']}/blob/{skill['commit']}/{skill['skillPath']}"
 
 
 def validate_result(data: dict[str, Any]) -> None:
     validate(data, load_schema("result.schema.json"))
-    checks = data["meta"]["assertions"]
-    if data["value"]["status"] == "passed" and (not checks or not all(a["ok"] for a in checks)):
-        raise SchemaError("passed 需要有计分检查且全部通过")
+    meta, value = data["meta"], data["value"]
+    try:
+        date.fromisoformat(value["testedAt"])
+    except ValueError as exc:
+        raise SchemaError("testedAt 必须是有效的日历日期") from exc
+
+    skill = load_skill(TESTS / data["id"])
+    if (data["version"] != skill["commit"] or data["file"] != skill_url(skill)
+            or meta["repo"] != skill["repo"] or meta["skillPath"] != skill["skillPath"]
+            or value["kind"] != skill["kind"]):
+        raise SchemaError("结果来源、版本或测试类型与 skill.json 不符")
+
+    checks = meta["assertions"]
+    names = [c["name"] for c in checks + meta.get("observations", [])]
+    if len(names) != len(set(names)):
+        raise SchemaError("计分检查与对照项名称不能重复")
+    # A runner error may occur before the skill has executed any checks.
+    if "runner" in names:
+        if (names != ["runner"] or not checks or checks[0]["ok"] or value["status"] != "failed"
+                or not checks[0].get("detail", "").strip()):
+            raise SchemaError("runner 仅用于单独记录运行失败及原因")
+        return
+
+    required = set(skill["requiredChecks"])
+    expected = required.union(skill.get("secondaryChecks", []))
+    actual = {c["name"] for c in checks}
+    if actual != expected:
+        raise SchemaError(f"计分检查与预设不符，缺少 {sorted(expected - actual)}，多出 {sorted(actual - expected)}")
+    failures = {c["name"] for c in checks if not c["ok"]}
+    status = "failed" if failures & required else "partial" if failures else "passed"
+    if value["status"] != status:
+        raise SchemaError(f"计分检查与状态不符，应为 {status}")
+    if status == "partial" and any(not c.get("detail", "").strip() for c in checks if not c["ok"]):
+        raise SchemaError("部分通过必须说明每项次要检查的缺项")
 
 
 def load_json(path: Path) -> Any:

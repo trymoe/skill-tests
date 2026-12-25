@@ -16,9 +16,7 @@ def cache_dir(test: SkillTest) -> Path:
 
 
 def skill_root(test: SkillTest) -> Path:
-    root = cache_dir(test)
-    rel = test.skill_dir_rel
-    return root if not rel else root / rel
+    return cache_dir(test) / Path(test.skill_path).parent
 
 
 def _verified(dest: Path, test: SkillTest) -> bool:
