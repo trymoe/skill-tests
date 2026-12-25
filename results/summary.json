@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "count": 7,
+  "failed": 0,
+  "results": [
+    {
+      "id": "docx",
+      "status": "passed",
+      "kind": "script"
+    },
+    {
+      "id": "frontend-slides",
+      "status": "partial",
+      "kind": "exercise"
+    },
+    {
+      "id": "pdf",
+      "status": "partial",
+      "kind": "script"
+    },
+    {
+      "id": "pptx",
+      "status": "passed",
+      "kind": "script"
+    },
+    {
+      "id": "reconciliation",
+      "status": "passed",
+      "kind": "exercise"
+    },
+    {
+      "id": "skill-creator",
+      "status": "partial",
+      "kind": "script"
+    },
+    {
+      "id": "xlsx",
+      "status": "passed",
+      "kind": "script"
+    }
+  ]
+}

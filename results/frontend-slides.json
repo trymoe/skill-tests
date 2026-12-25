@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "id": "frontend-slides",
+  "version": "9906a34d640d2111f724544cbc50f7f130569ae1",
+  "file": "https://github.com/zarazhangrui/frontend-slides/blob/9906a34d640d2111f724544cbc50f7f130569ae1/SKILL.md",
+  "value": {
+    "kind": "exercise",
+    "status": "partial",
+    "testedAt": "2026-12-25",
+    "environment": "Linux 6.12.120+ (Ubuntu 24.04.5 LTS)；x86_64；Python 3.12.3；Node v22.24.0；LibreOffice 24.2.7.2 420(Build:2)；pandoc 3.1.3；pdftotext version 24.02.0；Google Chrome 157.0.8103.50；openpyxl 3.1.5；pandas 2.2.3；python-pptx 1.0.2；python-docx 1.2.0；pdfplumber 0.11.7；pypdf 5.9.0；pdf2image 1.17.0；reportlab 4.4.3；Pillow 11.3.0；lxml 5.4.0；defusedxml 0.7.1；PyYAML 6.0.2；playwright 1.55.0；playwright；chrome",
+    "input": "自拟 5 页提纲“社区咖啡角 · 季度回顾”，配本地 SVG。任务：做成 5 页 HTML 演示，使用本地素材，支持方向键翻页。另做嵌入字体对照版。",
+    "method": "按上游 SKILL.md 与 html-template.md 生成单文件 HTML，完整内联运行时拉取的 viewport-base.css。用 Playwright 打开 file 页面，在离线上下文按方向键；用 fontconfig 屏蔽本地同名字体后检查实际字体。版本 A 使用模板默认的 Google Fonts 链接，版本 B 把 OFL 字体子集嵌入文件。",
+    "expected": "共 5 页；方向键可前后翻页；离线时图片和字体完整。",
+    "observed": "方向键翻页全部成功=True；离线本地图片完整=True；舞台比例接近 16:9=True；版本 A 离线 Google Fonts 失败或未实际用上 DM Sans=True，A 实际字体 ['Noto Sans CJK SC (7)']；版本 B 离线仍加载嵌入字体=True，B 实际字体 ['DM Sans (7)']。 extract-pptx.py 退出码 0。",
+    "limit": "按模板默认写法使用在线字体时，断网后西文字体可能回退，因此即使翻页和本地图片通过也记为 partial。未测触屏、完整 PPT 转网页、PDF 导出和部署。extract-pptx.py 仅作附加观察。"
+  },
+  "meta": {
+    "repo": "zarazhangrui/frontend-slides",
+    "skillPath": "SKILL.md",
+    "runner": "skill_tests",
+    "offline": true,
+    "assertions": [
+      {
+        "name": "skill_requires_local_stage",
+        "ok": true
+      },
+      {
+        "name": "template_mentions_web_fonts",
+        "ok": true
+      },
+      {
+        "name": "keyboard_nav",
+        "ok": true,
+        "detail": "[{\"deck\": \"A\", \"mode\": \"offline\", \"counters\": [\"1 / 5\", \"2 / 5\", \"3 / 5\", \"4 / 5\", \"5 / 5\", \"5 / 5\", \"4 / 5\"]}, {\"deck\": \"B\", \"mode\": \"offline\", \"counters\": [\"1 / 5\", \"2 / 5\", \"3 / 5\", \"4 / 5\", \"5 / 5\", \"5 / 5\", \"4 / 5\"]}]"
+      },
+      {
+        "name": "local_image_offline",
+        "ok": true
+      },
+      {
+        "name": "stage_ratio",
+        "ok": true
+      },
+      {
+        "name": "embedded_fonts_offline",
+        "ok": true,
+        "detail": "{\"deck\": \"B\", \"mode\": \"offline\", \"counters\": [\"1 / 5\", \"2 / 5\", \"3 / 5\", \"4 / 5\", \"5 / 5\", \"5 / 5\", \"4 / 5\"], \"nav_ok\": true, \"img_ok\": true, \"ratio\": 1.7777777777777777, \"dm_loaded\": true, \"fraunces_loaded\": true, \"platform_fonts\": [\"DM Sans (7)\"], \"google_failed\": false}"
+      },
+      {
+        "name": "google_fonts_offline_fallback",
+        "ok": true,
+        "detail": "{\"deck\": \"A\", \"mode\": \"offline\", \"counters\": [\"1 / 5\", \"2 / 5\", \"3 / 5\", \"4 / 5\", \"5 / 5\", \"5 / 5\", \"4 / 5\"], \"nav_ok\": true, \"img_ok\": true, \"ratio\": 1.7777777777777777, \"dm_loaded\": true, \"fraunces_loaded\": true, \"platform_fonts\": [\"Noto Sans CJK SC (7)\"], \"google_failed\": true}"
+      }
+    ],
+    "versions": {
+      "os": "Linux 6.12.120+ (Ubuntu 24.04.5 LTS)",
+      "arch": "x86_64",
+      "python": "3.12.3",
+      "node": "v22.24.0",
+      "npm": "10.9.9",
+      "libreoffice": "LibreOffice 24.2.7.2 420(Build:2)",
+      "pandoc": "pandoc 3.1.3",
+      "pdftotext": "pdftotext version 24.02.0",
+      "pdftoppm": "pdftoppm version 24.02.0",
+      "zip": "Copyright (c) 1990-2008 Info-ZIP - Type 'zip \"-L\"' for software license.",
+      "chrome": "Google Chrome 157.0.8103.50",
+      "git": "git version 2.43.0",
+      "openpyxl": "3.1.5",
+      "pandas": "2.2.3",
+      "python-pptx": "1.0.2",
+      "python-docx": "1.2.0",
+      "Pillow": "11.3.0",
+      "lxml": "5.4.0",
+      "defusedxml": "0.7.1",
+      "pdfplumber": "0.11.7",
+      "pypdf": "5.9.0",
+      "pdf2image": "1.17.0",
+      "reportlab": "4.4.3",
+      "PyYAML": "6.0.2",
+      "playwright": "1.55.0"
+    }
+  }
+}
