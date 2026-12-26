@@ -4,7 +4,7 @@
 
 This repository provides reproducible tests for the [TryMoe Skills library](https://try.moe/skills). Each skill is pinned to a specific commit on upstream GitHub. Anyone can rerun the same entry point and get JSON that matches the site’s “test result” fields.
 
-This repository is the reproducible test harness for TryMoe Skills. Upstream skill sources are fetched at a pinned commit at runtime and are not vendored here.
+Upstream skill sources are fetched at a pinned commit at runtime and are not vendored here.
 
 ## Directory layout
 
